@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw
 import numpy as np
 import logging
 
-logging.basicConfig(level=logging.DEBUG, 
+logging.basicConfig(level=logging.INFO, 
         format='%(name)s - %(funcName)s - %(levelname)s - %(message)s')
 
 
@@ -11,11 +11,11 @@ class FractalCountTriangle:
     _FUNCTION_LOG_LEVELS = {
         '__init__':          logging.INFO,
         'read_image':        logging.INFO,
-        'count_lines_for':   logging.DEBUG,
-        'count_triangles':   logging.DEBUG,
-        'find_line':         logging.DEBUG,
-        'find_start_line':   logging.DEBUG,
-        'find_end_line':     logging.DEBUG,
+        'count_lines_for':   logging.INFO,
+        'count_triangles':   logging.INFO,
+        'find_line':         logging.INFO,
+        'find_start_line':   logging.INFO,
+        'find_end_line':     logging.INFO ,
         'mark_visited':      logging.INFO,
         'draw_lines':        logging.INFO,
         'count_triangles_for': logging.DEBUG,
@@ -29,7 +29,7 @@ class FractalCountTriangle:
         zero_pixel_color=(0, 0, 0),
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.INFO))
         self.histogram_lines = {}
         self.image_path = image_path
         self.one_pixel_color = one_pixel_color
@@ -41,7 +41,7 @@ class FractalCountTriangle:
 
     def read_image(self):
         """Reads the image from the specified path and converts it to a binary format."""
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('read_image', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('read_image', logging.INFO))
         try:
             with Image.open(self.image_path) as img:
                 self.binary_image = np.array(img)
@@ -52,7 +52,7 @@ class FractalCountTriangle:
             return None
 
     def count_lines_for(self):
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_lines_for', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_lines_for', logging.INFO))
         # Get the dimensions of the binary image
         rows, cols = self.binary_image.shape
         self.logger.debug(f"Image shape: {rows}x{cols}")
@@ -147,7 +147,7 @@ class FractalCountTriangle:
         self.logger.info(f"Final histogram of lines by row: {self.histogram_lines}")
 
     def count_triangles(self):
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_triangles', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_triangles', logging.INFO))
         rows, cols = self.binary_image.shape
         print(f"Image shape: {rows}x{cols}")
         
@@ -197,7 +197,7 @@ class FractalCountTriangle:
                 3.1 Return None, None for a point.
                 3.2 Else, return the start and end columns.
         """
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_line', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_line', logging.INFO))
         if self.binary_image[row, col] != self.line_value_search:
             # Is a background pixel
             return None, None
@@ -229,7 +229,7 @@ class FractalCountTriangle:
             2. IF the pixel is different from the line value (line_value_search), it's a background pixel ( end recursion)
                2.1 Return col + 1.
         """
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_start_line', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_start_line', logging.INFO))
         value = self.binary_image[row, left_col]
         if value == self.line_value_search:
             return self.find_start_line(row, col, left_col - 1)
@@ -247,7 +247,7 @@ class FractalCountTriangle:
         Returns:
             int: The end column of the line, or None if not found.
         """
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_end_line', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('find_end_line', logging.INFO))
         end_col = None
         if right_col >= 50:
             # print("At the end of the row",col)
@@ -265,7 +265,7 @@ class FractalCountTriangle:
         """
         Marks the visited cells in the row_list between the start and end columns.
         """
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('mark_visited', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('mark_visited', logging.INFO))
         x = j_start
         while x <= j_end:
             row_list[x] = 1
@@ -273,7 +273,7 @@ class FractalCountTriangle:
             x += 1
 
     def draw_lines(self):
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('draw_lines', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('draw_lines', logging.INFO))
         img_result = Image.open(self.image_path).convert("RGBA")
         rows, cols = self.binary_image.shape
 
@@ -293,7 +293,7 @@ class FractalCountTriangle:
         img_result.save("result_" + self.image_path)
 
     def count_triangles_for(self):
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_triangles_for', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_triangles_for', logging.INFO))
         # Implement the logic to count lines based on the histogram of lines
         # Get the histogram of lines
         lines = self.histogram_lines.copy()
@@ -357,20 +357,26 @@ class FractalCountTriangle:
                         is_triangle = False
                         break
                     else:
+                        self.logger.debug(f"    Adding matching line at row {h+1}: {next__line}")
                         triangle_lines.append(next__line)
                         lines[h+1].remove(next__line)
+
                     xx += 1
+                if is_triangle == False:
+                    self.logger.info(f"No triangle found for line at row {x}, from column {start_line_y} to {end_line_y}")
+                    triangle_lines = []
                 if is_triangle and len(triangle_lines) > 0:
                     triangle_lines.insert(0,line)
-                    self.logger.info(f"Triangle found with base {base} and height {height} at row {x} and first line {triangle_lines[0]}")
                     triangle =  { "base": base, "height": height, "lines": triangle_lines , "area": area, "row": x}
+                    self.logger.info(f"Triangle found: {triangle}")
                     self.histogram_triangles.append(triangle)
                     triangle_lines = []
                 
         self.logger.info(f"Total triangles found: {len(self.histogram_triangles)}")
+        self.logger.debug(f"Details of triangles found: {self.histogram_triangles}")
 
     def draw_triangles(self):
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('draw_triangles', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('draw_triangles', logging.INFO))
         img_result = Image.open(self.image_path).convert("RGBA")
         draw = ImageDraw.Draw(img_result)
         rows, cols = self.binary_image.shape
@@ -409,3 +415,70 @@ class FractalCountTriangle:
         img_result.save("result_triangle_" + self.image_path)
     
 
+    def get_histogram_triangles(self, return_b64: bool = False):
+        """
+        Draw a scatter chart of triangle area distribution and save it as an image.
+
+        X axis: triangle area values (unique, sorted ascending)
+        Y axis: number of occurrences for each area
+
+        """
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        # ── 1. Count occurrences per area ────────────────────────────────────
+        area_counts: dict[int, int] = {}
+        for triangle in self.histogram_triangles:
+            area = triangle["area"]
+            area_counts[area] = area_counts.get(area, 0) + 1
+
+        if not area_counts:
+            self.logger.warning("No triangles found  scatter chart will be empty.")
+
+        areas       = sorted(area_counts.keys())
+        occurrences = [area_counts[a] for a in areas]
+
+        self.logger.info(f"Triangle area distribution: {area_counts}")
+
+        # ── 2. Build the figure ───────────────────────────────────────────────
+        fig, ax = plt.subplots(figsize=(10, 6))
+
+        # Scatter dots
+        ax.scatter(areas, occurrences, color="#2563EB", zorder=3, label="area")
+
+        # Vertical bar lines from y=0 to the dot (lollipop style)
+        ax.vlines(areas, ymin=0, ymax=occurrences, colors="#93C5FD", linewidths=0.5)
+        #ax.vlines(areas, ymin=0, ymax=occurrences, colors="#93C5FD", linewidths=0.5, zorder=2)
+
+        ax.set_xlabel("Area", fontsize=13)
+        ax.set_ylabel("Occurrences", fontsize=13)
+        ax.set_title(f"Triangle Area Distribution", fontsize=15, fontweight="bold")
+
+        ax.set_xticks(areas)
+        ax.set_xscale("log")
+        
+        import matplotlib.ticker as mticker
+        ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{int(v):,}"))
+        ax.tick_params(axis="x", rotation=45)
+        ax.yaxis.get_major_locator().set_params(integer=True)
+        ax.grid(axis="y", linestyle="--", alpha=0.5)
+        ax.set_axisbelow(True)
+
+        plt.tight_layout()
+
+        # ── 3. Save / return ─────────────────────────────────────────────────
+        output_path = "scatter_image.png"
+        fig.savefig(output_path, dpi=150)
+        self.logger.info(f"Scatter chart saved → {output_path}")
+
+        b64_image = None
+        if return_b64:
+            import io as _io, base64 as _b64
+            buf = _io.BytesIO()
+            fig.savefig(buf, format="png", bbox_inches="tight", dpi=150)
+            buf.seek(0)
+            b64_image = "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode()
+
+        plt.close(fig)
+        return b64_image

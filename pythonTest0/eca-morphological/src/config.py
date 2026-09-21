@@ -19,6 +19,7 @@ class AppSettings:
         "random",
         "seed",
         "seed_zero",
+        "from_file",
     ]
     CELLULAR_AUTOMATA_PRINT_METHODS = [
         "png"

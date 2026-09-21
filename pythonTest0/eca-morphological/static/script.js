@@ -66,7 +66,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const densityContainer = document.getElementById('density-container');
     const seedContainer    = document.getElementById('seed-container');
     const seedInput        = document.getElementById('seed-input');
-    const densityInput = document.getElementById('density-input');
+    const densityInput     = document.getElementById('density-input');
+    const fromFileContainer = document.getElementById('from-file-container');
+    const initFileInput    = document.getElementById('init-file-input');
+    const initFileStatus   = document.getElementById('init-file-status');
     const canvas = document.getElementById('image-canvas');
     const saveBtn = document.getElementById('save-image-btn');
     const infoPopup = document.getElementById('info-popup');
@@ -240,6 +243,60 @@ document.addEventListener('DOMContentLoaded', function() {
             densityContainer.style.display = (method === 'random') ? 'block' : 'none';
         if (seedContainer)
             seedContainer.style.display = (method === 'seed' || method === 'seed_zero') ? 'block' : 'none';
+        if (fromFileContainer)
+            fromFileContainer.style.display = (method === 'from_file') ? 'block' : 'none';
+        // Clear file status when switching away
+        if (method !== 'from_file' && initFileStatus) {
+            initFileStatus.textContent = '';
+            initFileStatus.className = 'file-validation-msg';
+        }
+    }
+
+    // ── Binary .bin file validation ──────────────────────────────────────
+    // Reads the selected file and checks the 4-byte header + packed content.
+    function validateInitFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const buf = e.target.result;
+            const bytes = new Uint8Array(buf);
+
+            // Must have at least 4-byte header
+            if (bytes.length < 4) {
+                setFileStatus('invalid', 'File too short — not a valid init-state binary.');
+                return;
+            }
+            // Read little-endian uint32 cell count
+            const cellCount = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24);
+            if (cellCount === 0) {
+                setFileStatus('invalid', 'Cell count in header is 0 — file may be corrupted.');
+                return;
+            }
+            const requiredBytes = Math.ceil(cellCount / 8);
+            const packedBytes = bytes.length - 4;
+            if (packedBytes < requiredBytes) {
+                setFileStatus('invalid',
+                    `Too few data bytes: need ${requiredBytes} for ${cellCount} cells, got ${packedBytes}.`);
+                return;
+            }
+            setFileStatus('valid', `✓ Valid — ${cellCount} cells packed in ${packedBytes} bytes.`);
+        };
+        reader.onerror = function() {
+            setFileStatus('invalid', 'Could not read file.');
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function setFileStatus(state, msg) {
+        if (!initFileStatus) return;
+        initFileStatus.textContent = msg;
+        initFileStatus.className = 'file-validation-msg ' + state;
+    }
+
+    if (initFileInput) {
+        initFileInput.addEventListener('change', function() {
+            validateInitFile(this.files[0] || null);
+        });
     }
 
     if (initMethodSelect) {
@@ -299,6 +356,41 @@ document.addEventListener('DOMContentLoaded', function() {
             alert(`Imagen guardada como: ${filename}\nRuta: Descargas o carpeta configurada en tu navegador.`);
         });
     }
+
+    // ===========================
+    // SAVE INIT STATE BUTTON
+    // ===========================
+    const saveInitBtn = document.getElementById('save-init-state-btn');
+    if (saveInitBtn) {
+        saveInitBtn.addEventListener('click', async function() {
+            saveInitBtn.disabled = true;
+            try {
+                const response = await fetch('/get_init_state');
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({ error: 'Unknown error' }));
+                    alert('Error: ' + (err.error || response.statusText));
+                    return;
+                }
+                // Extract suggested filename from Content-Disposition header
+                const disposition = response.headers.get('Content-Disposition') || '';
+                const match = disposition.match(/filename="?([^"]+)"?/);
+                const filename = match ? match[1] : 'init_state.bin';
+
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename;
+                link.click();
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error('Save init state error:', err);
+                alert('Error downloading init state: ' + err.message);
+            } finally {
+                saveInitBtn.disabled = false;
+            }
+        });
+    }
     
     // ===========================
     // FORM SUBMISSION
@@ -315,14 +407,33 @@ document.addEventListener('DOMContentLoaded', function() {
             payload.seed = (seedInput && seedInput.value.trim()) ? seedInput.value.trim() : '0001000';
             console.log('Sending payload:', payload);
             setStatus('sim-status', 'busy', 'In progress', 'Simulation rule ' + (payload.rule || '') + '…');
-            
-            fetch('/generate_image', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-                headers: {
-                    'Content-Type': 'application/json'
+
+            // Route: from_file → multipart endpoint; everything else → JSON endpoint
+            const isFromFile = payload.init_method === 'from_file';
+            let fetchPromise;
+            if (isFromFile) {
+                const file = initFileInput && initFileInput.files[0];
+                if (!file) {
+                    setStatus('sim-status', 'error', 'Error', 'No init-state file selected.');
+                    return;
                 }
-            })
+                const fd = new FormData();
+                fd.append('rule',           payload.rule);
+                fd.append('cell_space',     payload.cell_space);
+                fd.append('num_evolutions', payload.num_evolutions);
+                fd.append('print_method',   payload.print_method);
+                fd.append('pixel_size',     payload.pixel_size);
+                fd.append('init_file',      file);
+                fetchPromise = fetch('/generate_image_from_file', { method: 'POST', body: fd });
+            } else {
+                fetchPromise = fetch('/generate_image', {
+                    method: 'POST',
+                    body: JSON.stringify(payload),
+                    headers: { 'Content-Type': 'application/json' },
+                });
+            }
+
+            fetchPromise
             .then(response => {
                 console.log('Response status:', response.status);
                 if (!response.ok) {
@@ -332,7 +443,8 @@ document.addEventListener('DOMContentLoaded', function() {
             })
             .then(data => {
                 console.log('✓ Image data received from backend');
-                if (saveBtn) saveBtn.style.display = 'inline-block';
+                if (saveBtn) saveBtn.style.display = 'inline-flex';
+                if (saveInitBtn) saveInitBtn.style.display = 'inline-flex';
 
                 // Store raw (unscaled) image for morphological operations
                 window.rawSimImage   = data.raw_image_data;

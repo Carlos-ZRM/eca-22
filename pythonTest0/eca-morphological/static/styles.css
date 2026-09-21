@@ -344,7 +344,7 @@
   #left-menu,
   #morph-left-menu,
   #filters-left-menu {
-    width: 280px;
+    width: 320px;
     padding: var(--at-space-5);
     background: var(--at-surface);
     border-right: var(--at-border-w) solid var(--at-ink);
@@ -445,6 +445,21 @@
     display: flex;
     align-items: center;
     gap: var(--at-space-2);
+  }
+
+  /* ── Two-column parameter grid ── */
+  .param-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--at-space-3);
+    margin-bottom: var(--at-space-3);
+  }
+  .param-col-span-2 {
+    grid-column: 1 / -1;
+  }
+  /* Ensure stepper fills its cell cleanly */
+  #pixel_size .stepper {
+    width: 100%;
   }
 
   input[type="number"],
@@ -575,12 +590,56 @@
   .btn-success:hover { color: var(--at-on-success); }
 
   /* Info (cyan) */
-  .btn-info-btn {
+  .btn-info-btn,
+  .btn-info {
     background: var(--at-info);
     color: var(--at-on-info);
     --at-shadow-color: var(--at-ink);
   }
-  .btn-info-btn:hover { color: var(--at-on-info); }
+  .btn-info-btn:hover,
+  .btn-info:hover { color: var(--at-on-info); }
+
+  /* ── Apply button (red) ── */
+  .btn-apply {
+    background: var(--at-danger);
+    color: var(--at-on-danger);
+    --at-shadow-color: var(--at-ink);
+  }
+  .btn-apply:hover { color: var(--at-on-danger); }
+
+  /* ── Form divider line (before action row) ── */
+  .form-divider {
+    border: none;
+    border-top: var(--at-border-w-sm) solid var(--at-ink);
+    margin: var(--at-space-4) 0 0;
+  }
+
+  /* ── Form action row (Submit + action buttons in a flex row) ── */
+  .form-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--at-space-2);
+    margin-top: var(--at-space-3);
+  }
+
+  /* ── File input ── */
+  input[type="file"] {
+    width: 100%;
+    padding: var(--at-space-1) 0;
+    font-size: var(--at-text-sm);
+    color: var(--at-text);
+    cursor: pointer;
+  }
+
+  /* ── Validation message below file input ── */
+  .file-validation-msg {
+    display: block;
+    font-size: var(--at-text-xs, 0.75rem);
+    margin-top: var(--at-space-1);
+    min-height: 1.2em;
+  }
+  .file-validation-msg.valid   { color: var(--at-success); }
+  .file-validation-msg.invalid { color: var(--at-danger); }
 
   /* ── Stepper ── */
   .stepper {

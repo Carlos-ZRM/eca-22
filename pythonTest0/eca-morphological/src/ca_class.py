@@ -11,11 +11,11 @@ logging.basicConfig(level=logging.INFO, format='%(name)s - %(levelname)s - %(mes
 
 
 class Eca:
-    logging.basicConfig(level=logging.DEBUG, format='%(name)s - %(funcName)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.INFO, format='%(name)s - %(funcName)s - %(levelname)s - %(message)s')
 
     """ECA class for elementary cellular automata."""
     _FUNCTION_LOG_LEVELS = {
-            '__init__':          logging.DEBUG,
+            '__init__':          logging.INFO,
     }
     dict_rules = {
         18: lambda P, Q, R: (~Q) & (P ^ R),
@@ -51,16 +51,72 @@ class Eca:
             raise ValueError("rdensity must be between 0.0 and 1.0")
         self._rdensity = value
         
-        if self.size is not None:
+        if self.size is not None and self.init_method == "random":
             self.logger.debug(f"Re-initializing state with rdensity {self._rdensity}")
-            self.init_random()
+            self.init_state = self.init_random()
 
     def set_pixel_size(self, pixel_size):
         self.pixel_size = pixel_size
 
     def get_pixel_size(self):
         return self.pixel_size
-    
+
+    def get_init_state(self, as_binary=False):
+        if as_binary:
+            # Converts integer values to their binary bit representations
+            return np.unpackbits(self.init_state.astype(np.uint8))
+        return self.init_state
+
+    def set_init_state(self, binary_content: bytes, expected_size: int | None = None) -> np.ndarray:
+        """Load an initial state from raw binary content produced by /get_init_state.
+
+        The binary_content must start with a 4-byte little-endian uint32 encoding the
+        original cell count; the remaining bytes are the packed bits (np.packbits output).
+        Unpacks the bits, trims padding, validates, and stores in self.init_state.
+
+        Args:
+            binary_content (bytes): Raw bytes — 4-byte header + packed bit data.
+            expected_size  (int | None): If given, asserts unpacked length equals cell_space.
+        Returns:
+            np.ndarray: uint8 array of 0s and 1s stored as self.init_state.
+        Raises:
+            ValueError: If content is too short, malformed, or cell count mismatches.
+        """
+        if len(binary_content) < 4:
+            raise ValueError("Binary content too short — expected at least a 4-byte cell-count header.")
+
+        cell_count = int.from_bytes(binary_content[:4], byteorder="little")
+        packed_bytes = binary_content[4:]
+
+        if cell_count == 0:
+            raise ValueError("Cell count encoded in the file header is 0 — file may be corrupted.")
+
+        required_bytes = (cell_count + 7) // 8
+        if len(packed_bytes) < required_bytes:
+            raise ValueError(
+                f"Packed data too short: need {required_bytes} bytes for {cell_count} cells, "
+                f"got {len(packed_bytes)}."
+            )
+
+        unpacked = np.unpackbits(np.frombuffer(packed_bytes, dtype=np.uint8))
+        state = unpacked[:cell_count].astype(np.uint8)
+
+        unique = set(state.tolist())
+        if not unique.issubset({0, 1}):
+            raise ValueError(f"Decoded state contains unexpected values: {unique - {0, 1}}")
+
+        if expected_size is not None and len(state) != expected_size:
+            raise ValueError(
+                f"Cell count in file ({len(state)}) does not match expected cell_space ({expected_size}). "
+                "Load a compatible file or adjust cell space."
+            )
+
+        self.init_state = state
+        self.logger.debug("set_init_state: loaded %d cells from binary content.", cell_count)
+        self.logger.info("set_init_state: init_state loaded — %d cells, ones=%d, zeros=%d, first10=%s",
+                         cell_count, int(state.sum()), int((state == 0).sum()), state[:10].tolist())
+        return self.init_state
+
     def __init__(self, rule_number=22):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.DEBUG))
@@ -72,6 +128,7 @@ class Eca:
         self.print_method = None
         self.init_state = None
         self.seed = None
+        self.init_array = None
         self.cell_color_1 = 0 
         self.pixel_size = 1
         self.rdensity = 0.001
@@ -125,8 +182,8 @@ class Eca:
         """
         init_state = np.zeros(self.size, dtype=np.uint8)
 
-        init_state[0] = 1
-        # init_state[self.size // 2] = 1
+        #init_state[0] = 1
+        init_state[self.size // 2] = 1
 
         return init_state
 
@@ -239,9 +296,14 @@ class Eca:
         """
         # Measure the initial time
         initial_time = time.time()
-        # If start_array is None, use the initial state
+        # If start_array is None, use self.init_state if set, else fall back to random
         if start_array is None:
-            start_array = self.init_random()
+            if self.init_state is not None:
+                start_array = self.init_state
+            else:
+                start_array = self.init_random()
+
+        self.init_array = start_array
             
         # Create history list (matrix)
         self.history = [start_array]
@@ -249,8 +311,8 @@ class Eca:
         current_array = start_array
 
         self.logger.info(
-            f"Starting evolution with size {self.size},evolutions {self.evolutions}, rdensity {self.rdensity}, and initial state: {start_array if start_array is not None else self.init_state}") 
-                
+            f"Starting evolution with size {self.size},evolutions {self.evolutions}, rdensity {self.rdensity}")
+        self.logger.debug(f"initial state: {start_array if start_array is not None else self.init_state}")                
         # Iterate through the specified number of evolutions
         for _ in range(self.evolutions -1 ):
             current_array = self.next_evolution(current_array)
@@ -320,3 +382,57 @@ class Eca:
 
         # Combine the class name and attributes
         return f"{class_name}({attrs_str})"
+    def print_histogram(self, numpy_array, finding_value=1, save_file=False, filename=None, title=None, return_b64=False):
+        """
+        Counts occurrences of `finding_value` row by row in a 2D numpy array,
+        logs the row counts, and saves a histogram/plot of occurrences per row.
+        """
+        # 1. Guarantee numpy array conversion & check dimensions
+        arr = np.asarray(numpy_array)
+        if arr.ndim != 2:
+            raise ValueError(f"Expected 2D array, but got shape {arr.shape}")
+
+        # 2. Get rule number safely (defaults to 'unknown' if not set)
+        rule_num = getattr(self, 'rule_number', 'unknown')
+        if filename is None:
+            file_name = f"CA_histogram_rule_{rule_num}.png"
+        else:
+            file_name = filename
+
+        # 3. Count occurrences per row across axis 1
+        row_counts = np.sum(arr == finding_value, axis=1)
+        
+        # 4. Cast count to native Python int to avoid logger/JSON serialization errors
+        histogram = {int(row_idx): int(count) for row_idx, count in enumerate(row_counts)}
+        
+        if hasattr(self, 'logger') and self.logger:
+            self.logger.debug(f"Row-by-row occurrence of {finding_value}: {histogram}")
+        else:
+            self.logger.debug(f"Row-by-row occurrence of {finding_value}: {histogram}")
+        
+        # 5. Build and save plot
+        fig, ax = plt.subplots(figsize=(10, 5))
+        rows = np.arange(len(row_counts))
+        
+        ax.plot(rows, row_counts, color='crimson', linewidth=1.5, label=f"Value '{finding_value}' Count")
+        ax.set_xlabel("Row / Step Index")
+        ax.set_ylabel(f"Occurrences of {finding_value}")
+        _title = title if title else f"Row-wise Frequency of {finding_value} (Rule {rule_num})"
+        ax.set_title(_title)
+        ax.grid(True, linestyle='--', alpha=0.6)
+        ax.legend()
+
+        b64_image = None
+        if save_file:
+            fig.savefig(file_name, bbox_inches='tight', dpi=300)
+            self.logger.debug(f"Histogram saved to {file_name}")
+
+        if return_b64:
+            import io as _io, base64 as _b64
+            buf = _io.BytesIO()
+            fig.savefig(buf, format="png", bbox_inches='tight', dpi=150)
+            buf.seek(0)
+            b64_image = "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode()
+
+        plt.close(fig)
+        return histogram, b64_image

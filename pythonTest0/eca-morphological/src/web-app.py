@@ -1,4 +1,7 @@
 import io
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
 import base64
 import ca_class
 import fra_count_tr_class
@@ -7,7 +10,7 @@ import cv2
 import numpy as np
 import uvicorn
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +24,19 @@ from PIL import Image, ImageDraw, ImageFont
 from config import AppSettings, MorphologySettings
 
 # --- Application Setup ---
-app = FastAPI()
+logger = logging.getLogger("uvicorn")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("=" * 60)
+    logger.info("ECA Morphological app started at %s", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    logger.info("=" * 60)
+    yield
+    logger.info("ECA Morphological app shut down at %s", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+
+app = FastAPI(lifespan=lifespan)
 # Assume the templates directory is relative to the project root
 # Build the Jinja2 env manually with cache_size=0 to avoid the
 # Python 3.14 unhashable-tuple bug when Jinja2 >=3.2 includes globals
@@ -67,6 +82,11 @@ class SimulationParams(BaseModel):
 _debug_lines     = os.environ.get('DEBUG_LINES',     '0') == '1'
 _debug_triangles = os.environ.get('DEBUG_TRIANGLES', '0') == '1'
 _debug_draw      = os.environ.get('DEBUG_DRAW',      '0') == '1'
+
+# --- Last CA instance (stored after each /generate_image call) ---
+_last_eca: ca_class.Eca | None = None
+_last_fra: fra_count_tr_class.FractalCountTriangle | None = None
+_last_morph_matrix: np.ndarray | None = None
 
 # --- API Endpoints ---
 
@@ -128,12 +148,14 @@ async def generate_image(params: SimulationParams):
         seed=params.seed if params.seed else "0001000"
     )
     
-    # If using random init method, pass the density to the init_random method
-    # This requires modifying the evolution method to accept density parameter
+    # Per-method init overrides (after define_evolution_config sets the default)
     if eca_init_method == "random":
         eca.init_state = eca.init_random(rdensity=eca_density)
-    
+    # from_file is handled by the dedicated /generate_image_from_file endpoint
+
     eca.evolution()
+    global _last_eca
+    _last_eca = eca
 
     pixel_size = max(1, min(15, params.pixel_size))
 
@@ -148,6 +170,95 @@ async def generate_image(params: SimulationParams):
         )
     else:
         img_display = img_raw
+
+    def to_data_url(img):
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    return {
+        "image_data": to_data_url(img_display),
+        "raw_image_data": to_data_url(img_raw),
+    }
+
+
+@app.get("/get_init_state")
+async def get_init_state_endpoint():
+    """
+    Returns the initial state of the last CA simulation as a packed binary file.
+    Each bit represents one cell (1 = alive, 0 = dead), packed 8 cells per byte.
+    A 2-byte little-endian header carries the original cell count so the reader
+    can unpack exactly the right number of bits.
+    """
+    from fastapi.responses import Response as FastAPIResponse
+    if _last_eca is None:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"error": "No simulation run yet. Generate a simulation first."})
+
+    state = _last_eca.get_init_state(as_binary=False)   # numpy uint8 array of 0s and 1s
+    cell_count = len(state)
+    packed = np.packbits(state)                          # compact: 8 cells → 1 byte
+
+    # Prepend a 4-byte little-endian uint32 with the cell count so readers can
+    # unpack exactly `cell_count` bits and ignore padding.
+    header = cell_count.to_bytes(4, byteorder="little")
+    binary_payload = header + packed.tobytes()
+
+    filename = f"init_state_rule{_last_eca.rule_number}_{cell_count}cells.bin"
+    return FastAPIResponse(
+        content=binary_payload,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/generate_image_from_file")
+async def generate_image_from_file(
+    rule: str = Form(...),
+    cell_space: int = Form(...),
+    num_evolutions: int = Form(...),
+    print_method: str = Form(...),
+    pixel_size: int = Form(1),
+    init_file: UploadFile = File(...),
+):
+    """
+    Variant of /generate_image for init_method='from_file'.
+    Receives the simulation parameters as form fields and the binary init-state
+    file as a multipart upload.  Validates the file with ca_class.set_init_state,
+    then runs evolution and returns the same image payload as /generate_image.
+    """
+    from fastapi.responses import JSONResponse as _JSONResponse
+
+    # Read and validate binary content
+    binary_content = await init_file.read()
+    if not binary_content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    eca = ca_class.Eca(rule_number=int(rule))
+    # define_evolution_config sets size/evolutions/method but we override init_state below
+    eca.define_evolution_config(
+        size=int(cell_space),
+        evolutions=int(num_evolutions),
+        print_method=print_method,
+        init_method="from_file",
+    )
+
+    try:
+        eca.set_init_state(binary_content, expected_size=int(cell_space))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    eca.evolution()
+    global _last_eca
+    _last_eca = eca
+
+    px = max(1, min(15, pixel_size))
+    eca.set_pixel_size(1)
+    img_raw = eca.print_history()
+    img_display = (
+        img_raw.resize((img_raw.width * px, img_raw.height * px), Image.NEAREST)
+        if px > 1 else img_raw
+    )
 
     def to_data_url(img):
         buf = io.BytesIO()
@@ -185,6 +296,17 @@ async def find_triangles(params: FindTrianglesParams):
         fra.count_lines_for()
         fra.count_triangles_for()
         fra.draw_triangles()
+
+        global _last_fra, _last_morph_matrix
+        _last_fra = fra
+        # Store the input image as the morph matrix so the histogram
+        # always reflects the image that was actually analysed.
+        # Normalize to 0/1: fra.binary_image is raw grayscale (0=black/line, 255=white/bg).
+        # print_histogram counts pixels == 1, so map black→1, white→0.
+        _raw = fra.binary_image
+        if _raw.ndim == 3:
+            _raw = _raw.mean(axis=2).astype(np.uint8)  # flatten RGBA/RGB → grey
+        _last_morph_matrix = (_raw == 0).astype(np.uint8)  # 1 where line pixels
 
         result_img = Image.open(tmp_result).convert("RGBA")
     finally:
@@ -241,6 +363,10 @@ async def generate_morphological(params: MorphologicalParams):
     else:
         result = img
 
+    global _last_morph_matrix
+    # Normalize OpenCV result (0/255) → 0/1 so print_histogram counts correctly
+    _last_morph_matrix = (result == 0).astype(np.uint8)  # 1 where line/dark pixels
+
     # raw result (pixel_size=1) — sent back so the client can chain operations correctly
     raw_pil = Image.fromarray(result)
 
@@ -261,6 +387,67 @@ async def generate_morphological(params: MorphologicalParams):
         "image_data": to_data_url(display_pil),
         "raw_image_data": to_data_url(raw_pil),
     }
+
+
+@app.get("/get_histograms")
+async def get_histograms():
+    """
+    Generate the three histogram images and return them as base64 data URLs.
+
+    Image 1 – CA history row-wise frequency  (eca.print_histogram(eca.history))
+    Image 2 – Morphological matrix frequency (eca.print_histogram(morph_matrix, finding_value=1))
+    Image 3 – Triangle area scatter chart    (fra.get_histogram_triangles())
+    """
+    result = {}
+
+    # ── Image 1: CA history histogram ────────────────────────────────────────
+    if _last_eca is not None and _last_eca.history is not None:
+        try:
+            import numpy as _np
+            history_arr = _np.array(_last_eca.history)
+            _, b64 = _last_eca.print_histogram(
+                history_arr,
+                finding_value=1,
+                save_file=False,
+                title=f"CA History — Row-wise 1s (Rule {_last_eca.rule_number})",
+                return_b64=True,
+            )
+            result["hist_ca"] = b64
+        except Exception as exc:
+            logger.warning("hist_ca failed: %s", exc)
+            result["hist_ca"] = None
+    else:
+        result["hist_ca"] = None
+
+    # ── Image 2: Morphological matrix histogram ───────────────────────────────
+    if _last_eca is not None and _last_morph_matrix is not None:
+        try:
+            _, b64 = _last_eca.print_histogram(
+                _last_morph_matrix,
+                finding_value=0,
+                save_file=False,
+                title="Morphological Matrix — Row-wise 0s",
+                return_b64=True,
+            )
+            result["hist_morph"] = b64
+        except Exception as exc:
+            logger.warning("hist_morph failed: %s", exc)
+            result["hist_morph"] = None
+    else:
+        result["hist_morph"] = None
+
+    # ── Image 3: Triangle area scatter ────────────────────────────────────────
+    if _last_fra is not None and len(_last_fra.histogram_triangles) > 0:
+        try:
+            b64 = _last_fra.get_histogram_triangles(return_b64=True)
+            result["hist_triangles"] = b64
+        except Exception as exc:
+            logger.warning("hist_triangles failed: %s", exc)
+            result["hist_triangles"] = None
+    else:
+        result["hist_triangles"] = None
+
+    return result
 
 
 if __name__ == "__main__":

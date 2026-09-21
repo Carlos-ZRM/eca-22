@@ -29,73 +29,104 @@
         <div id="left-menu" class="tab-left-panel">
             <h2>Parameters</h2>
             <form id="param-form">
-                <div>
-                    <label for="rule-select">
-                        Rule 
-                        <span class="info-icon" data-info="Select the cellular automaton rule to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <select name="rule" id="rule-select"></select>
-                </div>
-                <div>
-                    <label for="init-method-select">
-                        Init Method
-                        <span class="info-icon" data-info="Select the initialization method: 'single_cell' for a single live cell, 'random' for random initialization."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <select name="init_method" id="init-method-select"></select>
-                </div>
-                <div>
-                    <label for="cell-space-input">
-                        Cell Space
-                        <span class="info-icon" data-info="Size of the simulation grid in cells."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <input type="number" id="cell-space-input" name="cell_space" value="300" required>
-                </div>
-                <div>
-                    <label for="num-evolutions-input">
-                        Evolutions
-                        <span class="info-icon" data-info="Number of generations to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <input type="number" id="num-evolutions-input" name="num_evolutions" value="150" required>
-                </div>
-                <div id="density-container">
-                    <label for="density-input">
-                        Percentage (%)
-                        <span class="info-icon" data-info="For Random init method. Value between 0 and 1 (0.5 = 50%)."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <input type="number" id="density-input" name="density" min="0" max="1" step="0.01" value="0.5">
-                </div>
-                <div id="seed-container" style="display:none;">
-                    <label for="seed-input">
-                        Seed
-                        <span class="info-icon" data-info="Binary string of 0s and 1s used as the initial state, centered in the grid. Only 0 and 1 characters are allowed."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <input type="text" id="seed-input" name="seed"
-                           value="0001000"
-                           placeholder="e.g. 0001000"
-                           maxlength="300"
-                           autocomplete="off"
-                           spellcheck="false">
-                </div>
-                <div>
-                    <label for="print-method-select">
-                        Print Method
-                        <span class="info-icon" data-info="Select the backend library to generate the image. This is for demonstration purposes."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <select name="print_method" id="print-method-select"></select>
-                </div>
-                <div id="pixel_size">
-                    <label for="pixel-size-input">
-                        Pixel Size
-                        <span class="info-icon" data-info="Sets the size of each cell in pixels for the output image."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
-                    </label>
-                    <div class="stepper">
-                        <button type="button" class="stepper-btn" onclick="stepPixelSize(-1, 'pixel-size-input')">−</button>
-                        <input type="number" id="pixel-size-input" name="pixel_size" value="1" min="1" max="15" required>
-                        <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'pixel-size-input')">+</button>
+                <!-- ROW 1: Rule | Init Method -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="rule-select">
+                            Rule
+                            <span class="info-icon" data-info="Select the cellular automaton rule to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="rule" id="rule-select"></select>
+                    </div>
+                    <div>
+                        <label for="init-method-select">
+                            Init Method
+                            <span class="info-icon" data-info="Select the initialization method: 'single_cell' for a single live cell, 'random' for random initialization."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="init_method" id="init-method-select"></select>
                     </div>
                 </div>
-                <button type="submit">Send</button>
-                <button type="button" id="save-image-btn" class="btn-success" style="display:none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
+                <!-- ROW 2: Cell Space | Evolutions -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="cell-space-input">
+                            Cell Space
+                            <span class="info-icon" data-info="Size of the simulation grid in cells."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="cell-space-input" name="cell_space" value="300" required>
+                    </div>
+                    <div>
+                        <label for="num-evolutions-input">
+                            Evolutions
+                            <span class="info-icon" data-info="Number of generations to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="num-evolutions-input" name="num_evolutions" value="150" required>
+                    </div>
+                </div>
+                <!-- ROW 3: Percentage or Seed (conditional, spans both columns) -->
+                <div class="param-grid-2">
+                    <div id="density-container" class="param-col-span-2">
+                        <label for="density-input">
+                            Percentage (%)
+                            <span class="info-icon" data-info="For Random init method. Value between 0 and 1 (0.5 = 50%)."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="density-input" name="density" min="0" max="1" step="0.005" value="0.5">
+                    </div>
+                    <div id="seed-container" class="param-col-span-2" style="display:none;">
+                        <label for="seed-input">
+                            Seed
+                            <span class="info-icon" data-info="Binary string of 0s and 1s used as the initial state, centered in the grid. Only 0 and 1 characters are allowed."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="text" id="seed-input" name="seed"
+                               value="0001000"
+                               placeholder="e.g. 0001000"
+                               maxlength="300"
+                               autocomplete="off"
+                               spellcheck="false">
+                    </div>
+                    <div id="from-file-container" class="param-col-span-2" style="display:none;">
+                        <label for="init-file-input">
+                            Init State File (.bin)
+                            <span class="info-icon" data-info="Upload a binary init-state file produced by 'Save Init State'. Must be a packed numpy array with a 4-byte cell-count header."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="file" id="init-file-input" name="init_file" accept=".bin">
+                        <span id="init-file-status" class="file-validation-msg"></span>
+                    </div>
+                </div>
+                <!-- ROW 4: Print Method | Pixel Size -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="print-method-select">
+                            Print Method
+                            <span class="info-icon" data-info="Select the backend library to generate the image. This is for demonstration purposes."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="print_method" id="print-method-select"></select>
+                    </div>
+                    <div id="pixel_size">
+                        <label for="pixel-size-input">
+                            Pixel Size
+                            <span class="info-icon" data-info="Sets the size of each cell in pixels for the output image."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <div class="stepper">
+                            <button type="button" class="stepper-btn" onclick="stepPixelSize(-1, 'pixel-size-input')">−</button>
+                            <input type="number" id="pixel-size-input" name="pixel_size" value="1" min="1" max="15" required>
+                            <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'pixel-size-input')">+</button>
+                        </div>
+                    </div>
+                </div>
+                <hr class="form-divider">
+                <div class="form-action-row">
+                    <button type="submit" class="btn-apply">Apply</button>
+                    <button type="button" id="save-image-btn" class="btn-success" style="display:none;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Save Image
+                    </button>
+                    <button type="button" id="save-init-state-btn" class="btn-info" style="display:none;"
+                            title="Download the initial cell state as a packed binary file (.bin)">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/><line x1="12" y1="3" x2="12" y2="15" stroke-dasharray="3 2"/></svg>
+                        Save Init State
+                    </button>
+                </div>
             </form>
         <div id="sim-status" class="activity-status">
             <span class="activity-status__label"></span>
@@ -137,7 +168,7 @@
                     </label>
                     <select name="operation" id="morph-operation-select">
                         {% for op in morphology_operations %}
-                        <option value="{{ op }}">{{ op }}</option>
+                        <option value="{{ op }}" {% if op == 'gradation' %}selected{% endif %}>{{ op }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -170,8 +201,8 @@
                         <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'morph-pixel-size-input')">+</button>
                     </div>
                 </div>
-                <button type="submit">Apply</button>
-                <button type="button" onclick="copySimulationToMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
+                <button type="submit" id="morph-apply-btn">Apply</button>
+                <button type="button" id="morph-reset-btn" onclick="resetMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
                 <button type="button" onclick="saveMorphImage()" class="btn-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
             </form>
         <div id="morph-status" class="activity-status">
@@ -216,7 +247,8 @@
                         <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'filters-pixel-size-input')">+</button>
                     </div>
                 </div>
-                <button type="submit">Apply</button>
+                <button type="submit" id="filters-apply-btn">Apply</button>
+                <button type="button" id="filters-reset-btn" onclick="resetMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
                 <button type="button" onclick="saveFiltersImage()" class="btn-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
                 <button type="button" onclick="showHistogram()" class="btn-info-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg> Histogram</button>
             </form>
@@ -292,6 +324,13 @@
             const input = document.getElementById(sourceId);
             input.value = (parseInt(input.value, 10) || 1) + delta;
             syncPixelSize(sourceId);
+        }
+
+        function resetMorphCanvas() {
+            // Re-enable Apply (disabled after Find Triangles) then reset canvas
+            const morphApplyBtn = document.getElementById('morph-apply-btn');
+            if (morphApplyBtn) morphApplyBtn.disabled = false;
+            copySimulationToMorphCanvas();
         }
 
         function copySimulationToMorphCanvas() {
@@ -416,6 +455,9 @@
                 const tCount = data.triangle_count ?? '?';
                 console.log('✓ Triangles found:', tCount);
                 setStatus('tri-status', 'done', 'Done', tCount + ' triangle' + (tCount === 1 ? '' : 's') + ' found');
+                // Disable morphological Apply until Reset is clicked
+                const morphApplyBtn = document.getElementById('morph-apply-btn');
+                if (morphApplyBtn) morphApplyBtn.disabled = true;
             } catch (err) {
                 console.error('Find triangles error:', err);
                 setStatus('tri-status', 'error', 'Error', err.message);
@@ -423,8 +465,83 @@
             }
         }
 
-        function showHistogram() {
-            console.log('showHistogram() — not implemented yet.');
+        async function showHistogram() {
+            const modal   = document.getElementById('histogram-modal');
+            const spinner = document.getElementById('hist-spinner');
+            const grid    = document.getElementById('hist-grid');
+
+            // reset and open
+            grid.innerHTML = '';
+            spinner.style.display = 'flex';
+            modal.style.display   = 'flex';
+
+            try {
+                const resp = await fetch('/get_histograms');
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+
+                spinner.style.display = 'none';
+
+                const labels = {
+                    hist_ca:        'CA History',
+                    hist_morph:     'Morphological Matrix',
+                    hist_triangles: 'Triangle Areas',
+                };
+                const filenames = {
+                    hist_ca:        'histogram_ca.png',
+                    hist_morph:     'histogram_morph.png',
+                    hist_triangles: 'histogram_triangles.png',
+                };
+
+                let hasAny = false;
+                ['hist_ca', 'hist_morph', 'hist_triangles'].forEach(key => {
+                    const b64 = data[key];
+                    const card = document.createElement('div');
+                    card.className = 'hist-card';
+                    if (b64) {
+                        hasAny = true;
+                        card.innerHTML = `
+                            <p class="hist-label">${labels[key]}</p>
+                            <img src="${b64}" alt="${labels[key]}" class="hist-img" />
+                            <button class="btn-download" onclick="downloadHistogram('${key}')">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                Download
+                            </button>`;
+                    } else {
+                        card.innerHTML = `
+                            <p class="hist-label">${labels[key]}</p>
+                            <p class="hist-empty">Not available — run the required step first.</p>`;
+                    }
+                    grid.appendChild(card);
+                });
+
+                // stash b64 data on the modal for the download handler
+                modal._histData = data;
+                modal._histFilenames = filenames;
+
+            } catch (err) {
+                spinner.style.display = 'none';
+                grid.innerHTML = '<p style="color:var(--color-error,#e53e3e);padding:1rem;">Error: ' + err.message + '</p>';
+            }
+        }
+
+        function closeHistogramModal() {
+            document.getElementById('histogram-modal').style.display = 'none';
+        }
+
+        function downloadHistogram(key) {
+            const modal = document.getElementById('histogram-modal');
+            const b64   = modal._histData?.[key];
+            const name  = modal._histFilenames?.[key] ?? key + '.png';
+            if (!b64) return;
+            const a = document.createElement('a');
+            a.href     = b64;
+            a.download = name;
+            a.click();
         }
 
         function saveMorphImage() {
@@ -457,5 +574,85 @@
     };
     </script>
     <script src="/static/script.js?v=10"></script>
+
+<!-- ── Histogram modal ──────────────────────────────────────────────────── -->
+<div id="histogram-modal" style="display:none;" class="hist-modal-overlay" onclick="if(event.target===this)closeHistogramModal()">
+    <div class="hist-modal-box">
+        <div class="hist-modal-header">
+            <span class="hist-modal-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
+                Histograms
+            </span>
+            <button class="hist-close-btn" onclick="closeHistogramModal()" title="Close">&#x2715;</button>
+        </div>
+
+        <div id="hist-spinner" style="display:flex;justify-content:center;align-items:center;padding:3rem;">
+            <svg class="hist-spin" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+        </div>
+
+        <div id="hist-grid" class="hist-grid"></div>
+    </div>
+</div>
+
+<style>
+.hist-modal-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center;
+    padding: 1rem;
+}
+.hist-modal-box {
+    background: var(--color-surface, #1e2130);
+    border: 1px solid var(--color-border, #2d3452);
+    border-radius: 10px;
+    width: min(92vw, 960px);
+    max-height: 90vh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+.hist-modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .85rem 1.25rem;
+    border-bottom: 1px solid var(--color-border, #2d3452);
+    flex-shrink: 0;
+}
+.hist-modal-title { font-weight: 600; font-size: .95rem; color: var(--color-text, #e2e8f0); }
+.hist-close-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--color-muted, #64748b); font-size: 1.1rem; line-height: 1;
+    padding: 2px 6px; border-radius: 4px;
+    transition: background .15s;
+}
+.hist-close-btn:hover { background: var(--color-border, #2d3452); color: var(--color-text, #e2e8f0); }
+.hist-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+    padding: 1.25rem;
+    overflow-y: auto;
+}
+.hist-card {
+    background: var(--color-bg, #151825);
+    border: 1px solid var(--color-border, #2d3452);
+    border-radius: 8px;
+    padding: 1rem;
+    display: flex; flex-direction: column; align-items: center; gap: .65rem;
+}
+.hist-label { font-size: .8rem; font-weight: 600; color: var(--color-muted, #64748b); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
+.hist-img { width: 100%; border-radius: 4px; border: 1px solid var(--color-border, #2d3452); }
+.hist-empty { font-size: .82rem; color: var(--color-muted, #64748b); text-align: center; padding: 2rem 0; margin: 0; }
+.btn-download {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: .4rem .9rem; border-radius: 5px; font-size: .8rem; font-weight: 600;
+    cursor: pointer; border: none;
+    background: var(--color-primary, #3b5bdb); color: #fff;
+    transition: opacity .15s;
+}
+.btn-download:hover { opacity: .85; }
+@keyframes hist-spin-kf { to { transform: rotate(360deg); } }
+.hist-spin { animation: hist-spin-kf .9s linear infinite; color: var(--color-primary, #3b5bdb); }
+</style>
+
 </body>
 </html>

@@ -31,6 +31,11 @@ class EcaMm(Eca):
         self.kernel = kernel
         self.image_file = ""
         self.iterations = iterations
+        self.dilated_history = None
+        self.eroded_history = None
+        self.gradated_history = None
+        self.black_hat_history = None
+
 
     def set_kernel(self, kernel):
         """Set the structuring element for morphological operations.
@@ -57,6 +62,7 @@ class EcaMm(Eca):
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
         dilation = cv.dilate(img, self.kernel, iterations=self.iterations)
+        self.dilated_history = (dilation > 0).astype(np.uint8)
         cv.imwrite(dilated_filename, dilation, [cv.IMWRITE_PNG_BILEVEL, 1])
         return dilated_filename
 
@@ -67,6 +73,7 @@ class EcaMm(Eca):
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
         erosion = cv.morphologyEx(img, cv.MORPH_OPEN, self.kernel, iterations=self.iterations)
+        self.eroded_history = (erosion > 0).astype(np.uint8)
         cv.imwrite(eroded_filename, erosion, [cv.IMWRITE_PNG_BILEVEL, 1])
         return eroded_filename
 
@@ -77,6 +84,7 @@ class EcaMm(Eca):
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
         gradient = cv.morphologyEx(img, cv.MORPH_GRADIENT, self.kernel, iterations=self.iterations)
+        self.gradated_history = (np.array(gradient) > 0).astype(np.uint8)
         cv.imwrite(gradient_filename, gradient, [cv.IMWRITE_PNG_BILEVEL, 1])
         return gradient_filename
 
@@ -87,5 +95,7 @@ class EcaMm(Eca):
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
         black_hat = cv.morphologyEx(img, cv.MORPH_BLACKHAT, self.kernel, iterations=self.iterations)
+        self.black_hat_history = (black_hat > 0).astype(np.uint8)
         cv.imwrite(black_hat_filename, black_hat, [cv.IMWRITE_PNG_BILEVEL, 1])
         return black_hat_filename
+ 

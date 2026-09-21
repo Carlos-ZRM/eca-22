@@ -20,3 +20,7 @@ print("Getting triangles...")
 fra_count_obj.count_triangles_for()
 
 fra_count_obj.draw_triangles()
+
+
+
+fra_count_obj.get_histogram_triangles()
