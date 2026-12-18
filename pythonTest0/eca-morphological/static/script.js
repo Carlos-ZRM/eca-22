@@ -254,6 +254,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ── Binary .bin file validation ──────────────────────────────────────
     // Reads the selected file and checks the 4-byte header + packed content.
+    function setSimFields(rule, cellSpace, evolutions) {
+        const ruleSel = document.getElementById('rule-select');
+        if (ruleSel && rule != null) ruleSel.value = String(rule);
+        const cellInput = document.getElementById('cell-space-input');
+        if (cellInput && cellSpace != null) cellInput.value = cellSpace;
+        const evoInput = document.getElementById('num-evolutions-input');
+        if (evoInput && evolutions != null) evoInput.value = evolutions;
+    }
+
     function validateInitFile(file) {
         if (!file) return;
         const reader = new FileReader();
@@ -279,7 +288,27 @@ document.addEventListener('DOMContentLoaded', function() {
                     `Too few data bytes: need ${requiredBytes} for ${cellCount} cells, got ${packedBytes}.`);
                 return;
             }
-            setFileStatus('valid', `✓ Valid — ${cellCount} cells packed in ${packedBytes} bytes.`);
+            // Cell space must match the file: fill it in from the header.
+            // Rule: from the file's config if present, else "ruleNN" in the filename.
+            const nameRule = (file.name.match(/rule(\d+)/) || [])[1];
+            setSimFields(nameRule, cellCount, null);
+
+            // Optional config trailer: [JSON][4-byte LE length]["ECAMETA1"]
+            let configMsg = '';
+            const magic = 'ECAMETA1';
+            const tail = new TextDecoder().decode(bytes.slice(bytes.length - 8));
+            if (bytes.length >= 4 + requiredBytes + 12 && tail === magic) {
+                const lenPos = bytes.length - 12;
+                const metaLen = bytes[lenPos] | (bytes[lenPos + 1] << 8) | (bytes[lenPos + 2] << 16) | (bytes[lenPos + 3] << 24);
+                try {
+                    const meta = JSON.parse(new TextDecoder().decode(bytes.slice(lenPos - metaLen, lenPos)));
+                    setSimFields(meta.rule_number, cellCount, meta.evolutions);
+                    configMsg = ` Loaded config: rule ${meta.rule_number}, ${meta.evolutions} evolutions.`;
+                } catch (err) {
+                    configMsg = ' (config block unreadable, using form values)';
+                }
+            }
+            setFileStatus('valid', `✓ Valid — ${cellCount} cells packed in ${packedBytes} bytes.${configMsg}`);
         };
         reader.onerror = function() {
             setFileStatus('invalid', 'Could not read file.');
@@ -434,15 +463,23 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             fetchPromise
-            .then(response => {
+            .then(async response => {
                 console.log('Response status:', response.status);
                 if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
+                    // Show the server's reason (FastAPI puts it in "detail")
+                    let detail = '';
+                    try {
+                        const body = await response.json();
+                        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail || body);
+                    } catch (e) {}
+                    throw new Error(`HTTP ${response.status}${detail ? ': ' + detail : ''}`);
                 }
                 return response.json();
             })
             .then(data => {
                 console.log('✓ Image data received from backend');
+                // After a file run, show the values the server actually used
+                if (isFromFile) setSimFields(data.rule, data.cell_space, data.num_evolutions);
                 if (saveBtn) saveBtn.style.display = 'inline-flex';
                 if (saveInitBtn) saveInitBtn.style.display = 'inline-flex';
 

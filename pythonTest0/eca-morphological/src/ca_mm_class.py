@@ -5,6 +5,11 @@ import numpy as np
 
 from ca_class import Eca
 
+# Apply periodic (wrap) boundary condition to the morphological operations.
+# OpenCV morphology does not support BORDER_WRAP, so when True the image is
+# padded with fix_boundary_condition before the cv2 operation and cropped after.
+FIX_BOUNDRY_CON = True
+
 
 class EcaMm(Eca):
     """ECA_MM extends ECA to provide morphological operations
@@ -55,13 +60,60 @@ class EcaMm(Eca):
         """
         self.iterations = iterations
 
+    def _boundary_pad(self, morph_op):
+        """Compute the horizontal padding needed so the wrap border covers the
+        full reach of the kernel over all iterations.
+
+        Args:
+            morph_op (int): OpenCV morphology operation (cv.MORPH_*).
+
+        Returns:
+            int: Number of columns to pad on each side.
+
+        """
+        kernel_width = self.kernel.shape[1]
+        # Max distance from the (default, centered) anchor to the kernel edge.
+        reach = max(kernel_width // 2, kernel_width - 1 - kernel_width // 2)
+        # Compound operations (open, close, gradient, top/black hat) run
+        # an erosion and a dilation, so the reach doubles.
+        passes = 1 if morph_op in (cv.MORPH_DILATE, cv.MORPH_ERODE) else 2
+        return reach * self.iterations * passes
+
+    def fix_boundary_condition(self, img, morph_op, border_type=cv.BORDER_WRAP):
+        """Apply a morphological operation with a periodic boundary condition.
+
+        The ECA evolution is periodic in space (columns), but not in time (rows).
+        The image is padded left/right with border_type (wrap by default),
+        the cv2 operation is applied and the result is cropped back to the
+        original size. Rows keep the OpenCV default border.
+
+        Args:
+            img (np.ndarray): Grayscale image of the evolution (rows = time).
+            morph_op (int): OpenCV morphology operation (cv.MORPH_*).
+            border_type (int): OpenCV border type used for the padding.
+
+        Returns:
+            np.ndarray: Result of the operation with the same shape as img.
+
+        """
+        pad = self._boundary_pad(morph_op)
+        padded = cv.copyMakeBorder(img, 0, 0, pad, pad, border_type)
+        result = cv.morphologyEx(padded, morph_op, self.kernel, iterations=self.iterations)
+        return result[:, pad : pad + img.shape[1]]
+
+    def _morphology(self, img, morph_op):
+        """Apply a morphological operation, fixing the boundary if FIX_BOUNDRY_CON."""
+        if FIX_BOUNDRY_CON:
+            return self.fix_boundary_condition(img, morph_op)
+        return cv.morphologyEx(img, morph_op, self.kernel, iterations=self.iterations)
+
     def dilation(self):
         """Apply morphological dilation to the image."""
         dilated_filename = "dilated_image.png"
         if self.image_file == "":
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
-        dilation = cv.dilate(img, self.kernel, iterations=self.iterations)
+        dilation = self._morphology(img, cv.MORPH_DILATE)
         self.dilated_history = (dilation > 0).astype(np.uint8)
         cv.imwrite(dilated_filename, dilation, [cv.IMWRITE_PNG_BILEVEL, 1])
         return dilated_filename
@@ -72,7 +124,7 @@ class EcaMm(Eca):
         if self.image_file == "":
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
-        erosion = cv.morphologyEx(img, cv.MORPH_OPEN, self.kernel, iterations=self.iterations)
+        erosion = self._morphology(img, cv.MORPH_OPEN)
         self.eroded_history = (erosion > 0).astype(np.uint8)
         cv.imwrite(eroded_filename, erosion, [cv.IMWRITE_PNG_BILEVEL, 1])
         return eroded_filename
@@ -83,7 +135,7 @@ class EcaMm(Eca):
         if self.image_file == "":
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
-        gradient = cv.morphologyEx(img, cv.MORPH_GRADIENT, self.kernel, iterations=self.iterations)
+        gradient = self._morphology(img, cv.MORPH_GRADIENT)
         self.gradated_history = (np.array(gradient) > 0).astype(np.uint8)
         cv.imwrite(gradient_filename, gradient, [cv.IMWRITE_PNG_BILEVEL, 1])
         return gradient_filename
@@ -94,7 +146,7 @@ class EcaMm(Eca):
         if self.image_file == "":
             self.image_file = super()._print_img()
         img = cv.imread(self.image_file, 0)
-        black_hat = cv.morphologyEx(img, cv.MORPH_BLACKHAT, self.kernel, iterations=self.iterations)
+        black_hat = self._morphology(img, cv.MORPH_BLACKHAT)
         self.black_hat_history = (black_hat > 0).astype(np.uint8)
         cv.imwrite(black_hat_filename, black_hat, [cv.IMWRITE_PNG_BILEVEL, 1])
         return black_hat_filename

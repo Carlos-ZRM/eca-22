@@ -143,8 +143,8 @@ class FractalCountTriangle:
                     
             self.histogram_lines[x] = list_lines
             self.logger.debug(f"List of lines found {x}: {list_lines}, value search {self.line_value_search}")
-            self.logger.info(f"Row {x}: {len(list_lines)} line(s) found")
-        self.logger.info(f"Final histogram of lines by row: {self.histogram_lines}")
+            self.logger.debug(f"Row {x}: {len(list_lines)} line(s) found")
+        self.logger.debug(f"Final histogram of lines by row: {self.histogram_lines}")
 
     def count_triangles(self):
         self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('count_triangles', logging.INFO))
@@ -174,7 +174,7 @@ class FractalCountTriangle:
                     else:
                         visited_j[j] = 1
             self.histogram_lines[x] = list_lines
-            self.logger.info(f"Row {x}: {len(list_lines)} line(s) found")
+            self.logger.debug(f"Row {x}: {len(list_lines)} line(s) found")
             # print(f"List of lines found {x}:", list_lines, "value search ", self.line_value_search)
             x += 1
         print("Final histogram of lines by row:", self.histogram_lines)
@@ -318,7 +318,7 @@ class FractalCountTriangle:
                 else:
                     base = (cols - start_line_y) + end_line_y
                 
-                self.logger.info(f"Line found at row {x}, from column {start_line_y} to {end_line_y} with base {base}")
+                self.logger.debug(f"Line found at row {x}, from column {start_line_y} to {end_line_y} with base {base}")
 
 
                 is_pair = True if base % 2 == 0 else False
@@ -334,7 +334,7 @@ class FractalCountTriangle:
                 # For to check if the next lines in the subsequent rows form a triangle with the current line
                 self.logger.debug("+++++++++++++++++++++++++++")
                 for h in range(x , x+ height - 1):
-                    self.logger.info(f" h {h}")
+                    self.logger.debug(f" h {h}")
                     # Check follow up lines in the next rows to see if they form a triangle with the current line
                     if start_line_y < end_line_y:
                         next_start = (start_line_y + xx )  % cols
@@ -345,9 +345,9 @@ class FractalCountTriangle:
                     self.logger.debug(f"    {h} , {xx} | current lines {start_line_y} {end_line_y} | {next_start} {next_end} ")
 
                     next__line = (next_start, next_end)
-                    self.logger.info(f"Checking for triangle at row {h+1}, expected line: {next__line}")
+                    self.logger.debug(f"Checking for triangle at row {h+1}, expected line: {next__line}")
                     if h + 1 >= rows:
-                        self.logger.info(f"Reached the end of the image at row {h+1}, stopping triangle check.")
+                        self.logger.debug(f"Reached the end of the image at row {h+1}, stopping triangle check.")
                         if h - x >= 2 :
                             is_triangle = True
                         else:
@@ -363,12 +363,12 @@ class FractalCountTriangle:
 
                     xx += 1
                 if is_triangle == False:
-                    self.logger.info(f"No triangle found for line at row {x}, from column {start_line_y} to {end_line_y}")
+                    self.logger.debug(f"No triangle found for line at row {x}, from column {start_line_y} to {end_line_y}")
                     triangle_lines = []
                 if is_triangle and len(triangle_lines) > 0:
                     triangle_lines.insert(0,line)
                     triangle =  { "base": base, "height": height, "lines": triangle_lines , "area": area, "row": x}
-                    self.logger.info(f"Triangle found: {triangle}")
+                    self.logger.debug(f"Triangle found: {triangle}")
                     self.histogram_triangles.append(triangle)
                     triangle_lines = []
                 
@@ -381,7 +381,7 @@ class FractalCountTriangle:
         draw = ImageDraw.Draw(img_result)
         rows, cols = self.binary_image.shape
         for triangle in self.histogram_triangles:
-            self.logger.info(f"Triangle details: {triangle}")
+            self.logger.debug(f"Triangle details: {triangle}")
             area = str(triangle["area"])
             if area in self.histogram_colors:
                 color = self.histogram_colors[area]
@@ -439,7 +439,7 @@ class FractalCountTriangle:
         areas       = sorted(area_counts.keys())
         occurrences = [area_counts[a] for a in areas]
 
-        self.logger.info(f"Triangle area distribution: {area_counts}")
+        self.logger.debug(f"Triangle area distribution: {area_counts}")
 
         # ── 2. Build the figure ───────────────────────────────────────────────
         fig, ax = plt.subplots(figsize=(10, 6))
@@ -470,7 +470,7 @@ class FractalCountTriangle:
         # ── 3. Save / return ─────────────────────────────────────────────────
         output_path = "scatter_image.png"
         fig.savefig(output_path, dpi=150)
-        self.logger.info(f"Scatter chart saved → {output_path}")
+        self.logger.debug(f"Scatter chart saved → {output_path}")
 
         b64_image = None
         if return_b64:

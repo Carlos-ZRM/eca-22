@@ -16,9 +16,9 @@ eca = ca_mm_class.EcaMm(rule_number=18)
 eca.define_evolution_config(size=1000, evolutions=600, print_method="png_file", init_method="random", )
 #eca.define_evolution_config(size=1000, evolutions=600, print_method="png_file", init_method="seed", seed="11111" )
 
-#with open("./test2.bin", "rb") as _f:
-#    _bin = _f.read()
-#eca.set_init_state(_bin, expected_size=300)
+with open("./init_state_rule18_300cells_62ce158411bd.bin", "rb") as _f:
+    _bin = _f.read()
+eca.set_init_state(_bin, expected_size=300)
 
 eca.set_kernel(kernel_custom)
 eca.set_iterations(2)

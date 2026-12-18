@@ -476,7 +476,8 @@
             modal.style.display   = 'flex';
 
             try {
-                const resp = await fetch('/get_histograms');
+                const getFractalDim = document.getElementById('hist-get-dim-chk').checked;
+                const resp = await fetch('/get_histograms?get-fractal-dim=' + getFractalDim);
                 if (!resp.ok) throw new Error('HTTP ' + resp.status);
                 const data = await resp.json();
 
@@ -486,22 +487,37 @@
                     hist_ca:        'CA History',
                     hist_morph:     'Morphological Matrix',
                     hist_triangles: 'Triangle Areas',
+                    fractal_dim_ca:    'Fractal Dim — CA History',
+                    fractal_dim_morph: 'Fractal Dim — Morph Matrix',
                 };
                 const filenames = {
                     hist_ca:        'histogram_ca.png',
                     hist_morph:     'histogram_morph.png',
                     hist_triangles: 'histogram_triangles.png',
+                    fractal_dim_ca:    'fractal_dim_ca.png',
+                    fractal_dim_morph: 'fractal_dim_morph.png',
                 };
 
+                // Map fractal dim image keys: fractal_dim_ca → fractal_dim_ca_img b64
+                ['fractal_dim_ca', 'fractal_dim_morph'].forEach(dimKey => {
+                    data[dimKey] = data[dimKey + '_img'] || null;
+                });
+
+
                 let hasAny = false;
-                ['hist_ca', 'hist_morph', 'hist_triangles'].forEach(key => {
+                const allKeys = ['hist_ca', 'hist_morph', 'hist_triangles'];
+                if (getFractalDim) allKeys.push('fractal_dim_ca', 'fractal_dim_morph');
+                allKeys.forEach(key => {
                     const b64 = data[key];
                     const card = document.createElement('div');
                     card.className = 'hist-card';
                     if (b64) {
                         hasAny = true;
+                        const isDimCard = key.startsWith('fractal_dim_');
+                        const dimVal    = isDimCard ? data[key] : null;
                         card.innerHTML = `
                             <p class="hist-label">${labels[key]}</p>
+                            ${isDimCard && typeof dimVal === 'number' ? `<p class="hist-dim-badge">D ≈ ${dimVal.toFixed(4)}</p>` : ''}
                             <img src="${b64}" alt="${labels[key]}" class="hist-img" />
                             <button class="btn-download" onclick="downloadHistogram('${key}')">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -573,7 +589,7 @@
       draw:      {{ debug_draw | tojson }}
     };
     </script>
-    <script src="/static/script.js?v=10"></script>
+    <script src="/static/script.js?v=11"></script>
 
 <!-- ── Histogram modal ──────────────────────────────────────────────────── -->
 <div id="histogram-modal" style="display:none;" class="hist-modal-overlay" onclick="if(event.target===this)closeHistogramModal()">
@@ -583,6 +599,10 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
                 Histograms
             </span>
+            <label class="hist-dim-toggle" title="Also compute fractal dimension of the row-counts signal">
+                <input type="checkbox" id="hist-get-dim-chk" />
+                Fractal Dimension
+            </label>
             <button class="hist-close-btn" onclick="closeHistogramModal()" title="Close">&#x2715;</button>
         </div>
 
@@ -625,6 +645,23 @@
     transition: background .15s;
 }
 .hist-close-btn:hover { background: var(--color-border, #2d3452); color: var(--color-text, #e2e8f0); }
+.hist-dim-toggle {
+    display: flex; align-items: center; gap: 6px;
+    font-size: .8rem; font-weight: 500; color: var(--color-muted, #64748b);
+    cursor: pointer; user-select: none;
+    padding: 3px 8px; border-radius: 6px;
+    border: 1px solid var(--color-border, #2d3452);
+    transition: background .15s;
+}
+.hist-dim-toggle:hover { background: var(--color-border, #2d3452); }
+.hist-dim-toggle input { accent-color: var(--color-primary, #3b5bdb); cursor: pointer; }
+.hist-dim-badge {
+    display: inline-block; margin: 4px 0 6px;
+    font-size: .78rem; font-weight: 600;
+    color: var(--color-primary, #3b5bdb);
+    background: rgba(59,91,219,.12);
+    border-radius: 4px; padding: 2px 7px;
+}
 .hist-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

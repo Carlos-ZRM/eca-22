@@ -1,5 +1,7 @@
 """ECA class for elementary cellular automata."""
 
+import hashlib
+import json
 import time
 
 import matplotlib.pyplot as plt
@@ -113,13 +115,181 @@ class Eca:
 
         self.init_state = state
         self.logger.debug("set_init_state: loaded %d cells from binary content.", cell_count)
-        self.logger.info("set_init_state: init_state loaded — %d cells, ones=%d, zeros=%d, first10=%s",
+        self.logger.debug("set_init_state: init_state loaded — %d cells, ones=%d, zeros=%d, first10=%s",
                          cell_count, int(state.sum()), int((state == 0).sum()), state[:10].tolist())
         return self.init_state
 
+    def init_state_to_bytes(self) -> bytes:
+        """Serialize self.init_state to the binary seed format read by set_init_state.
+
+        Layout: 4-byte little-endian uint32 cell count, then np.packbits of the cells
+        (8 cells per byte, MSB first, last byte zero-padded).
+
+        Returns:
+            bytes: header + packed bit data.
+        Raises:
+            ValueError: If there is no init_state or it holds values other than 0/1.
+        """
+        if self.init_state is None:
+            raise ValueError("No init_state to save. Initialize or run the CA first.")
+
+        state = np.asarray(self.init_state).astype(np.uint8).ravel()
+        unique = set(np.unique(state).tolist())
+        if not unique.issubset({0, 1}):
+            raise ValueError(f"init_state contains unexpected values: {unique - {0, 1}}")
+
+        header = len(state).to_bytes(4, byteorder="little")
+        return header + np.packbits(state).tobytes()
+
+    def init_state_hash(self, length: int = 12) -> str:
+        """Short content hash of the seed: sha256 of init_state_to_bytes(), first `length` hex chars.
+
+        The same init_state always gives the same hash, so it identifies a seed
+        independently of rule or number of generations.
+        """
+        return hashlib.sha256(self.init_state_to_bytes()).hexdigest()[:length]
+
+    def save_init_state(self, path: str | None = None) -> str:
+        """Save the initial state (seed) plus the config (rule, size, evolutions, ...)
+        as a .bin file. Same layout as save(); loadable by Eca.from_file, set_init_state
+        and the web app's "From file" input.
+
+        Args:
+            path (str | None): Output file path. Defaults to
+                "init_state_rule{rule}_{cells}cells_{hash}.bin" in the current directory.
+        Returns:
+            str: The path written.
+        """
+        payload = self.to_bytes()   # seed + config trailer (rule, size, evolutions, ...)
+        if path is None:
+            path = (f"init_state_rule{self.rule_number}_{len(self.init_state)}cells_"
+                    f"{self.init_state_hash()}.bin")
+        with open(path, "wb") as f:
+            f.write(payload)
+        self.logger.info("save_init_state: wrote %d cells (%d bytes) to %s",
+                         len(self.init_state), len(payload), path)
+        return path
+
+    def load_init_state(self, path: str, expected_size: int | None = None) -> np.ndarray:
+        """Load an initial state (seed) from a .bin file written by save_init_state."""
+        with open(path, "rb") as f:
+            return self.set_init_state(f.read(), expected_size=expected_size)
+
+    # --- Full object file: seed payload + JSON config trailer --------------------
+    # Layout: [4B LE cell count][packed bits][JSON utf-8][4B LE JSON length][b"ECAMETA1"]
+    # The first two parts are exactly the seed .bin format, and set_init_state ignores
+    # trailing bytes, so the web app's "From file" input can still read these files.
+    _META_MAGIC = b"ECAMETA1"
+    _META_FIELDS = ("rule_number", "size", "evolutions", "init_method", "print_method",
+                    "seed", "rdensity", "pixel_size", "cell_color_1")
+
+    def get_config(self) -> dict:
+        """Return the evolution config (everything needed to rebuild this Eca) as a dict."""
+        config = {}
+        for name in self._META_FIELDS:
+            value = getattr(self, name, None)
+            if isinstance(value, np.generic):
+                value = value.item()
+            config[name] = value
+        return config
+
+    def to_bytes(self) -> bytes:
+        """Serialize seed + config: [seed .bin bytes][JSON config][4B LE JSON length][magic].
+
+        The config always holds rule_number, size (cell count of init_state), evolutions,
+        init_method, print_method, seed, rdensity, pixel_size, cell_color_1 and the seed hash.
+        """
+        payload = self.init_state_to_bytes()
+        meta = self.get_config()
+        meta["size"] = len(self.init_state)   # always the real cell count of the seed
+        meta["init_state_hash"] = self.init_state_hash()
+        meta["format_version"] = 1
+        meta_bytes = json.dumps(meta).encode("utf-8")
+        return (payload + meta_bytes + len(meta_bytes).to_bytes(4, byteorder="little")
+                + self._META_MAGIC)
+
+    def save(self, path: str | None = None) -> str:
+        """Save this Eca (config + init_state) to one binary file. Rebuild it with Eca.from_file.
+
+        Args:
+            path (str | None): Output file path. Defaults to
+                "eca_rule{rule}_{cells}cells_{hash}.bin" in the current directory.
+        Returns:
+            str: The path written.
+        """
+        seed_hash = self.init_state_hash()
+        if path is None:
+            path = f"eca_rule{self.rule_number}_{len(self.init_state)}cells_{seed_hash}.bin"
+        with open(path, "wb") as f:
+            f.write(self.to_bytes())
+        self.logger.info("save: wrote Eca rule %s, %d cells, hash %s to %s",
+                         self.rule_number, len(self.init_state), seed_hash, path)
+        return path
+
+    @classmethod
+    def read_file(cls, path: str) -> tuple[bytes, dict | None]:
+        """Read a .bin file and split it into (seed payload, config dict or None).
+
+        A plain seed file (no config trailer) returns None as config.
+        """
+        with open(path, "rb") as f:
+            return cls.split_bytes(f.read())
+
+    @classmethod
+    def split_bytes(cls, content: bytes) -> tuple[bytes, dict | None]:
+        """Split raw file bytes into (seed payload, config dict or None)."""
+        magic = cls._META_MAGIC
+        if len(content) >= 4 + 4 + len(magic) and content.endswith(magic):
+            meta_len = int.from_bytes(content[-len(magic) - 4:-len(magic)], byteorder="little")
+            meta_end = len(content) - len(magic) - 4
+            meta_start = meta_end - meta_len
+            if meta_start >= 4:
+                meta = json.loads(content[meta_start:meta_end].decode("utf-8"))
+                return content[:meta_start], meta
+        return content, None
+
+    @classmethod
+    def from_file(cls, path: str, rule_number: int | None = None, evolutions: int | None = None):
+        """Create an Eca from a file written by save() (config + seed) or save_init_state() (seed only).
+
+        Args:
+            path (str): File to read.
+            rule_number (int | None): Overrides the saved rule (seed-only files default to 22).
+            evolutions (int | None): Overrides the saved number of generations.
+        Returns:
+            Eca: New instance with init_state loaded, ready for evolution().
+        Raises:
+            ValueError: If the file is malformed or the stored hash does not match the seed.
+        """
+        payload, meta = cls.read_file(path)
+        meta = meta or {}
+        eca = cls(rule_number if rule_number is not None else meta.get("rule_number", 22))
+        eca.set_init_state(payload, expected_size=meta.get("size"))
+
+        stored_hash = meta.get("init_state_hash")
+        if stored_hash and eca.init_state_hash(len(stored_hash)) != stored_hash:
+            raise ValueError(f"Seed hash mismatch in {path}: file says {stored_hash}, "
+                             f"data gives {eca.init_state_hash(len(stored_hash))}.")
+
+        eca.size = len(eca.init_state)
+        eca.evolutions = evolutions if evolutions is not None else meta.get("evolutions")
+        eca.init_method = meta.get("init_method") or "file"
+        eca.print_method = meta.get("print_method") or "pyplot"
+        eca.seed = meta.get("seed")
+        if meta.get("pixel_size") is not None:
+            eca.pixel_size = meta["pixel_size"]
+        if meta.get("cell_color_1") is not None:
+            eca.cell_color_1 = meta["cell_color_1"]
+        if meta.get("rdensity") is not None:
+            eca._rdensity = meta["rdensity"]   # bypass setter so the loaded seed is not re-randomized
+        eca.history = []
+        eca.logger.info("from_file: loaded rule %s, %d cells, hash %s from %s",
+                        eca.rule_number, eca.size, eca.init_state_hash(), path)
+        return eca
+
     def __init__(self, rule_number=22):
         self.logger = logging.getLogger(self.__class__.__name__)
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.DEBUG))
+        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.INFO))
         self.rule_number = rule_number
         self.size = None
         self.evolutions = None
@@ -196,7 +366,7 @@ class Eca:
         """
         init_state = np.ones(self.size, dtype=np.uint8)
         init_state[self.size // 2] = 0
-        self.logger.info(f"Initialized zero state: {init_state}")
+        self.logger.debug(f"Initialized zero state: {init_state}")
         return init_state
 
     def init_random(self, rdensity=None):
@@ -310,7 +480,7 @@ class Eca:
         # Create current array
         current_array = start_array
 
-        self.logger.info(
+        self.logger.debug(
             f"Starting evolution with size {self.size},evolutions {self.evolutions}, rdensity {self.rdensity}")
         self.logger.debug(f"initial state: {start_array if start_array is not None else self.init_state}")                
         # Iterate through the specified number of evolutions
@@ -382,10 +552,89 @@ class Eca:
 
         # Combine the class name and attributes
         return f"{class_name}({attrs_str})"
-    def print_histogram(self, numpy_array, finding_value=1, save_file=False, filename=None, title=None, return_b64=False):
+    def fractal_dimension_1d(self, y, max_box_size=None, save_path="fractal_dimension_1d.png", return_b64=False):
+        """
+        Estimates the Minkowski–Bouligand (box-counting) fractal dimension of a 1D time series,
+        plots the original signal alongside the log-log fit, and saves the plot image.
+        """
+        n = len(y)
+        if max_box_size is None:
+            max_box_size = n // 4
+            
+        # Normalize y to scale proportionally with x domain length n
+        y_norm = (y - np.min(y)) / (np.max(y) - np.min(y)) * n
+        
+        # Range of box sizes (powers of 2)
+        box_sizes = np.power(2, np.arange(1, int(np.log2(max_box_size))))
+        counts = []
+
+        for scale in box_sizes:
+            num_boxes = 0
+            for i in range(0, n, scale):
+                segment = y_norm[i : i + scale]
+                if len(segment) > 0:
+                    height_range = np.max(segment) - np.min(segment)
+                    boxes_needed = np.ceil(height_range / scale) + 1
+                    num_boxes += boxes_needed
+            counts.append(num_boxes)
+
+        # Log values
+        log_inv_sizes = np.log(1.0 / box_sizes)
+        log_counts = np.log(counts)
+
+        # Linear regression fit: log(N) = D * log(1/s) + C
+        coeffs = np.polyfit(log_inv_sizes, log_counts, 1)
+        fractal_dim, intercept = coeffs[0], coeffs[1]
+
+        # --- Plotting & Saving ---
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+        # Panel 1: Original 1D Signal
+        axes[0].plot(y, color='crimson', linewidth=1.2, label='1D Signal')
+        axes[0].set_title("Input Time Series / Signal")
+        axes[0].set_xlabel("Index")
+        axes[0].set_ylabel("Value")
+        axes[0].grid(True, linestyle='--', alpha=0.6)
+        axes[0].legend()
+
+        # Panel 2: Log-Log Box-Counting Fit
+        axes[1].scatter(log_inv_sizes, log_counts, color='crimson', label='Box Count Data', zorder=3)
+        axes[1].plot(log_inv_sizes, fractal_dim * log_inv_sizes + intercept, color='navy', linestyle='--',
+                    label=f'Fit Line (Slope D = {fractal_dim:.4f})')
+        axes[1].set_xlabel(r"$\ln(1 / s)$")
+        axes[1].set_ylabel(r"$\ln(N(s))$")
+        axes[1].set_title("Box-Counting Log-Log Plot")
+        axes[1].grid(True, linestyle='--', alpha=0.6)
+        axes[1].legend()
+
+        plt.tight_layout()
+
+        # Save figure if path provided
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            print(f"Plot saved to: {save_path}")
+
+        #plt.show()
+
+        b64_fractal = None
+        if return_b64:
+            import io as _io, base64 as _b64
+            buf = _io.BytesIO()
+            fig.savefig(buf, format="png", bbox_inches='tight', dpi=150)
+            buf.seek(0)
+            b64_fractal = "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode()
+
+        plt.close(fig)
+        return fractal_dim, b64_fractal
+        
+
+    def print_histogram(self, numpy_array, finding_value=1, save_file=False, filename=None, title=None, return_b64=False, get_dimension=False):
         """
         Counts occurrences of `finding_value` row by row in a 2D numpy array,
         logs the row counts, and saves a histogram/plot of occurrences per row.
+
+        If get_dimension=True, also computes and prints the box-counting fractal
+        dimension of the row_counts signal via fractal_dimension_1d().
         """
         # 1. Guarantee numpy array conversion & check dimensions
         arr = np.asarray(numpy_array)
@@ -435,4 +684,17 @@ class Eca:
             b64_image = "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode()
 
         plt.close(fig)
-        return histogram, b64_image
+
+        # 6. Optionally compute fractal dimension of the 1D row-counts signal
+        fractal_dim = None
+        b64_fractal = None
+        if get_dimension:
+            dim_save_path = file_name.replace(".png", "_fractal_dimension.png") if save_file else None
+            fractal_dim, b64_fractal = self.fractal_dimension_1d(
+                row_counts.astype(float),
+                save_path=dim_save_path,
+                return_b64=return_b64,
+            )
+            print(f"Fractal dimension of row-counts signal: {fractal_dim:.4f}")
+
+        return histogram, b64_image, fractal_dim, b64_fractal

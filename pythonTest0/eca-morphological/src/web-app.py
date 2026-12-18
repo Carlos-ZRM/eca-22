@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import uvicorn
 
-from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
+from fastapi import Query, FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
@@ -187,24 +187,21 @@ async def get_init_state_endpoint():
     """
     Returns the initial state of the last CA simulation as a packed binary file.
     Each bit represents one cell (1 = alive, 0 = dead), packed 8 cells per byte.
-    A 2-byte little-endian header carries the original cell count so the reader
-    can unpack exactly the right number of bits.
+    A 4-byte little-endian header carries the original cell count so the reader
+    can unpack exactly the right number of bits. A JSON config trailer (rule, size,
+    evolutions, ...) follows the bits; Eca.from_file reads it, set_init_state ignores it.
     """
     from fastapi.responses import Response as FastAPIResponse
     if _last_eca is None:
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"error": "No simulation run yet. Generate a simulation first."})
 
-    state = _last_eca.get_init_state(as_binary=False)   # numpy uint8 array of 0s and 1s
-    cell_count = len(state)
-    packed = np.packbits(state)                          # compact: 8 cells → 1 byte
+    # Seed (4-byte LE cell count + packed bits) followed by the config trailer
+    # (rule, size, evolutions, ...) — same format as Eca.save / Eca.save_init_state.
+    binary_payload = _last_eca.to_bytes()
+    cell_count = len(_last_eca.init_state)
 
-    # Prepend a 4-byte little-endian uint32 with the cell count so readers can
-    # unpack exactly `cell_count` bits and ignore padding.
-    header = cell_count.to_bytes(4, byteorder="little")
-    binary_payload = header + packed.tobytes()
-
-    filename = f"init_state_rule{_last_eca.rule_number}_{cell_count}cells.bin"
+    filename = f"init_state_rule{_last_eca.rule_number}_{cell_count}cells_{_last_eca.init_state_hash()}.bin"
     return FastAPIResponse(
         content=binary_payload,
         media_type="application/octet-stream",
@@ -234,19 +231,26 @@ async def generate_image_from_file(
     if not binary_content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
+    # Decode the seed first: the cell count always comes from the file itself, so a
+    # Cell space field that doesn't match the file is no longer an error.
+    try:
+        state = ca_class.Eca().set_init_state(binary_content)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid init-state file: {exc}")
+    file_config = ca_class.Eca.split_bytes(binary_content)[1] or {}
+    if int(cell_space) != len(state):
+        logger.info("from_file: Cell space %s ignored, file has %d cells", cell_space, len(state))
+
     eca = ca_class.Eca(rule_number=int(rule))
-    # define_evolution_config sets size/evolutions/method but we override init_state below
     eca.define_evolution_config(
-        size=int(cell_space),
+        size=len(state),
         evolutions=int(num_evolutions),
         print_method=print_method,
         init_method="from_file",
     )
-
-    try:
-        eca.set_init_state(binary_content, expected_size=int(cell_space))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+    eca.init_state = state
+    if file_config.get("seed") is not None:
+        eca.seed = file_config["seed"]
 
     eca.evolution()
     global _last_eca
@@ -268,6 +272,11 @@ async def generate_image_from_file(
     return {
         "image_data": to_data_url(img_display),
         "raw_image_data": to_data_url(img_raw),
+        # Values actually used, so the page can update its fields
+        "rule": eca.rule_number,
+        "cell_space": len(eca.init_state),
+        "num_evolutions": eca.evolutions,
+        "file_config": file_config or None,
     }
 
 
@@ -390,7 +399,7 @@ async def generate_morphological(params: MorphologicalParams):
 
 
 @app.get("/get_histograms")
-async def get_histograms():
+async def get_histograms(get_fractal_dim: bool = Query(False, alias='get-fractal-dim')):
     """
     Generate the three histogram images and return them as base64 data URLs.
 
@@ -405,14 +414,17 @@ async def get_histograms():
         try:
             import numpy as _np
             history_arr = _np.array(_last_eca.history)
-            _, b64 = _last_eca.print_histogram(
+            _, b64, dim, b64_dim = _last_eca.print_histogram(
                 history_arr,
                 finding_value=1,
                 save_file=False,
                 title=f"CA History — Row-wise 1s (Rule {_last_eca.rule_number})",
                 return_b64=True,
+                get_dimension=get_fractal_dim,
             )
             result["hist_ca"] = b64
+            result["fractal_dim_ca"] = round(float(dim), 4) if dim is not None else None
+            result["fractal_dim_ca_img"] = b64_dim
         except Exception as exc:
             logger.warning("hist_ca failed: %s", exc)
             result["hist_ca"] = None
@@ -422,14 +434,17 @@ async def get_histograms():
     # ── Image 2: Morphological matrix histogram ───────────────────────────────
     if _last_eca is not None and _last_morph_matrix is not None:
         try:
-            _, b64 = _last_eca.print_histogram(
+            _, b64, dim, b64_dim = _last_eca.print_histogram(
                 _last_morph_matrix,
                 finding_value=0,
                 save_file=False,
                 title="Morphological Matrix — Row-wise 0s",
                 return_b64=True,
+                get_dimension=get_fractal_dim,
             )
             result["hist_morph"] = b64
+            result["fractal_dim_morph"] = round(float(dim), 4) if dim is not None else None
+            result["fractal_dim_morph_img"] = b64_dim
         except Exception as exc:
             logger.warning("hist_morph failed: %s", exc)
             result["hist_morph"] = None

@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cellular Automata Simulator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css?v=6">
+</head>
+<body>
+
+    <!-- Tab Buttons -->
+    <div class="tab-bar">
+        <button class="tab-link active" onclick="openTab(event, 'Simulation')">Simulation</button>
+        <button class="tab-link" onclick="openTab(event, 'Morphological')">Morphological</button>
+        <button class="tab-link" onclick="openTab(event, 'FindTriangles')">Find Triangles</button>
+        <div class="theme-switch-wrapper">
+            <label class="theme-switch" for="theme-toggle">
+                <input type="checkbox" id="theme-toggle" />
+                <span class="slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Tab 1: Simulation -->
+    <div id="Simulation" class="tab-content main-content" style="display: flex;">
+        <div id="left-menu" class="tab-left-panel">
+            <h2>Parameters</h2>
+            <form id="param-form">
+                <!-- ROW 1: Rule | Init Method -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="rule-select">
+                            Rule
+                            <span class="info-icon" data-info="Select the cellular automaton rule to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="rule" id="rule-select"></select>
+                    </div>
+                    <div>
+                        <label for="init-method-select">
+                            Init Method
+                            <span class="info-icon" data-info="Select the initialization method: 'single_cell' for a single live cell, 'random' for random initialization."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="init_method" id="init-method-select"></select>
+                    </div>
+                </div>
+                <!-- ROW 2: Cell Space | Evolutions -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="cell-space-input">
+                            Cell Space
+                            <span class="info-icon" data-info="Size of the simulation grid in cells."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="cell-space-input" name="cell_space" value="300" required>
+                    </div>
+                    <div>
+                        <label for="num-evolutions-input">
+                            Evolutions
+                            <span class="info-icon" data-info="Number of generations to simulate."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="num-evolutions-input" name="num_evolutions" value="150" required>
+                    </div>
+                </div>
+                <!-- ROW 3: Percentage or Seed (conditional, spans both columns) -->
+                <div class="param-grid-2">
+                    <div id="density-container" class="param-col-span-2">
+                        <label for="density-input">
+                            Percentage (%)
+                            <span class="info-icon" data-info="For Random init method. Value between 0 and 1 (0.5 = 50%)."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="number" id="density-input" name="density" min="0" max="1" step="0.005" value="0.5">
+                    </div>
+                    <div id="seed-container" class="param-col-span-2" style="display:none;">
+                        <label for="seed-input">
+                            Seed
+                            <span class="info-icon" data-info="Binary string of 0s and 1s used as the initial state, centered in the grid. Only 0 and 1 characters are allowed."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="text" id="seed-input" name="seed"
+                               value="0001000"
+                               placeholder="e.g. 0001000"
+                               maxlength="300"
+                               autocomplete="off"
+                               spellcheck="false">
+                    </div>
+                    <div id="from-file-container" class="param-col-span-2" style="display:none;">
+                        <label for="init-file-input">
+                            Init State File (.bin)
+                            <span class="info-icon" data-info="Upload a binary init-state file produced by 'Save Init State'. Must be a packed numpy array with a 4-byte cell-count header."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <input type="file" id="init-file-input" name="init_file" accept=".bin">
+                        <span id="init-file-status" class="file-validation-msg"></span>
+                    </div>
+                </div>
+                <!-- ROW 4: Print Method | Pixel Size -->
+                <div class="param-grid-2">
+                    <div>
+                        <label for="print-method-select">
+                            Print Method
+                            <span class="info-icon" data-info="Select the backend library to generate the image. This is for demonstration purposes."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <select name="print_method" id="print-method-select"></select>
+                    </div>
+                    <div id="pixel_size">
+                        <label for="pixel-size-input">
+                            Pixel Size
+                            <span class="info-icon" data-info="Sets the size of each cell in pixels for the output image."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                        </label>
+                        <div class="stepper">
+                            <button type="button" class="stepper-btn" onclick="stepPixelSize(-1, 'pixel-size-input')">−</button>
+                            <input type="number" id="pixel-size-input" name="pixel_size" value="1" min="1" max="15" required>
+                            <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'pixel-size-input')">+</button>
+                        </div>
+                    </div>
+                </div>
+                <hr class="form-divider">
+                <div class="form-action-row">
+                    <button type="submit" class="btn-apply">Apply</button>
+                    <button type="button" id="save-image-btn" class="btn-success" style="display:none;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Save Image
+                    </button>
+                    <button type="button" id="save-init-state-btn" class="btn-info" style="display:none;"
+                            title="Download the initial cell state as a packed binary file (.bin)">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/><line x1="12" y1="3" x2="12" y2="15" stroke-dasharray="3 2"/></svg>
+                        Save Init State
+                    </button>
+                </div>
+            </form>
+        <div id="sim-status" class="activity-status">
+            <span class="activity-status__label"></span>
+            <span class="activity-status__msg"></span>
+        </div>
+        </div>
+        <div id="right-panel" class="tab-right-panel">
+            <!-- Canvas Controls -->
+            <div class="canvas-controls">
+                <div class="controls-group">
+                    <button id="zoomInBtn" class="btn-zoom-in" title="Zoom In (or scroll up)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="zoomOutBtn" class="btn-zoom-out" title="Zoom Out (or scroll down)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="resetBtn" class="btn-reset" title="Reset zoom and pan">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+                    </button>
+                </div>
+                <div class="zoom-display" id="zoomDisplay">Zoom: 100%</div>
+            </div>
+            
+            <!-- Canvas -->
+            <div class="canvas-container">
+                <canvas id="image-canvas" width="800" height="600"></canvas>
+            </div>
+        </div>
+    </div>
+    <!-- Tab 2: Morphological -->
+    <div id="Morphological" class="tab-content main-content" style="display: none;">
+        <div id="morph-left-menu" class="tab-left-panel">
+            <h2>Morphological Operations</h2>
+            <form id="morph-form" onsubmit="handleMorphSubmit(event)">
+                <div>
+                    <label for="morph-operation-select">
+                        Operation
+                        <span class="info-icon" data-info="Select the morphological operation to apply."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                    </label>
+                    <select name="operation" id="morph-operation-select">
+                        {% for op in morphology_operations %}
+                        <option value="{{ op }}" {% if op == 'gradation' %}selected{% endif %}>{{ op }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="morph-kernel-select">
+                        Kernel
+                        <span class="info-icon" data-info="Structuring element used for the morphological operation."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                    </label>
+                    <select name="kernel" id="morph-kernel-select">
+                        {% for k in kernel_options %}
+                        <option value="{{ k }}">{{ k }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="morph-iterations-input">
+                        Iterations
+                        <span class="info-icon" data-info="Number of times to apply the operation."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                    </label>
+                    <input type="number" id="morph-iterations-input" name="iterations" value="1" min="1" required>
+                </div>
+                <div>
+                    <label for="morph-pixel-size-input">
+                        Pixel Size
+                        <span class="info-icon" data-info="Sets the size of each cell in pixels for the output image."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                    </label>
+                    <div class="stepper">
+                        <button type="button" class="stepper-btn" onclick="stepPixelSize(-1, 'morph-pixel-size-input')">−</button>
+                        <input type="number" id="morph-pixel-size-input" name="pixel_size" value="1" min="1" max="15" required>
+                        <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'morph-pixel-size-input')">+</button>
+                    </div>
+                </div>
+                <button type="submit" id="morph-apply-btn">Apply</button>
+                <button type="button" id="morph-reset-btn" onclick="resetMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
+                <button type="button" onclick="saveMorphImage()" class="btn-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
+            </form>
+        <div id="morph-status" class="activity-status">
+            <span class="activity-status__label"></span>
+            <span class="activity-status__msg"></span>
+        </div>
+        </div>
+        <div id="morph-right-panel" class="tab-right-panel">
+            <div class="canvas-controls">
+                <div class="controls-group">
+                    <button id="zoomInBtnMorph" class="btn-zoom-in" title="Zoom In (or scroll up)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="zoomOutBtnMorph" class="btn-zoom-out" title="Zoom Out (or scroll down)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="resetBtnMorph" class="btn-reset" title="Reset zoom and pan">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+                    </button>
+                </div>
+                <div class="zoom-display" id="zoomDisplayMorph">Zoom: 100%</div>
+            </div>
+            <div class="canvas-container">
+                <canvas id="morph-canvas" width="800" height="600"></canvas>
+            </div>
+        </div>  <!-- closes morph-right-panel -->
+    </div>  <!-- closes #Morphological -->
+
+    <!-- Tab 3: Filters -->
+    <div id="FindTriangles" class="tab-content main-content" style="display: none;">
+        <div id="filters-left-menu" class="tab-left-panel">
+            <h2>Find Triangles</h2>
+            <form id="filters-form" onsubmit="handleFiltersSubmit(event)">
+                <div>
+                    <label for="filters-pixel-size-input">
+                        Pixel Size
+                        <span class="info-icon" data-info="Sets the size of each cell in pixels for the output image."><svg width="10" height="12" viewBox="0 0 10 13" fill="white" aria-hidden="true"><rect x="4" y="5" width="2" height="7" rx="1"/><circle cx="5" cy="2" r="1.5"/></svg></span>
+                    </label>
+                    <div class="stepper">
+                        <button type="button" class="stepper-btn" onclick="stepPixelSize(-1, 'filters-pixel-size-input')">−</button>
+                        <input type="number" id="filters-pixel-size-input" name="pixel_size" value="1" min="1" max="15" required>
+                        <button type="button" class="stepper-btn" onclick="stepPixelSize(1, 'filters-pixel-size-input')">+</button>
+                    </div>
+                </div>
+                <button type="submit" id="filters-apply-btn">Apply</button>
+                <button type="button" id="filters-reset-btn" onclick="resetMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
+                <button type="button" onclick="saveFiltersImage()" class="btn-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
+                <button type="button" onclick="showHistogram()" class="btn-info-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg> Histogram</button>
+            </form>
+        <div id="tri-status" class="activity-status">
+            <span class="activity-status__label"></span>
+            <span class="activity-status__msg"></span>
+        </div>
+        </div>
+        <div id="filters-right-panel" class="tab-right-panel">
+            <div class="canvas-controls">
+                <div class="controls-group">
+                    <button id="zoomInBtnFilters" class="btn-zoom-in" title="Zoom In (or scroll up)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="zoomOutBtnFilters" class="btn-zoom-out" title="Zoom Out (or scroll down)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    </button>
+                    <button id="resetBtnFilters" class="btn-reset" title="Reset zoom and pan">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+                    </button>
+                </div>
+                <div class="zoom-display" id="zoomDisplayFilters">Zoom: 100%</div>
+            </div>
+            <div class="canvas-container">
+                <canvas id="filters-canvas" width="800" height="600"></canvas>
+            </div>
+        </div>  <!-- closes filters-right-panel -->
+    </div>  <!-- closes #Filters -->
+
+    <!-- Info Popup Container -->
+    <div id="info-popup"></div>
+
+    <!-- Backend Data - Keep inline to use Jinja2 template variables -->
+    <script>
+        const backendData = {
+            rules: {{ rules | tojson }},
+            init_methods: {{ init_methods | tojson }},
+            print_methods: {{ print_methods | tojson }},
+            morphology_operations: {{ morphology_operations | tojson }},
+            kernel_options: {{ kernel_options | tojson }}
+        };
+
+        // --- Global pixel size shared across all sections ---
+        window.globalPixelSize = 1;
+        window.rawSimImage     = null;  // unscaled sim image, input for morph/filter ops
+        window.morphRawImage   = null;  // unscaled result of last morph op (chains correctly)
+        window.filtersRawImage = null;  // unscaled image shown in the Filters tab
+
+        // Every pixel-size input that must stay in sync
+        window.PIXEL_SIZE_INPUTS = [
+            'pixel-size-input',
+            'morph-pixel-size-input',
+            'filters-pixel-size-input'
+        ];
+
+        function syncPixelSize(sourceId) {
+            const input = document.getElementById(sourceId);
+            let value = parseInt(input.value, 10) || 1;
+            value = Math.max(1, Math.min(15, value));
+            input.value = value;
+            window.globalPixelSize = value;
+            window.PIXEL_SIZE_INPUTS.forEach(id => {
+                const el = document.getElementById(id);
+                if (el && id !== sourceId) el.value = value;
+            });
+            // Re-render all canvases with the new pixel size immediately
+            if (typeof window.applyPixelSizeToCanvases === 'function') {
+                window.applyPixelSizeToCanvases();
+            }
+        }
+
+        function stepPixelSize(delta, sourceId) {
+            const input = document.getElementById(sourceId);
+            input.value = (parseInt(input.value, 10) || 1) + delta;
+            syncPixelSize(sourceId);
+        }
+
+        function resetMorphCanvas() {
+            // Re-enable Apply (disabled after Find Triangles) then reset canvas
+            const morphApplyBtn = document.getElementById('morph-apply-btn');
+            if (morphApplyBtn) morphApplyBtn.disabled = false;
+            copySimulationToMorphCanvas();
+        }
+
+        function copySimulationToMorphCanvas() {
+            // Reset morphRawImage to the raw sim image so morph ops start clean
+            if (window.rawSimImage) {
+                window.morphRawImage = window.rawSimImage;
+            }
+            const srcCanvas = document.getElementById('image-canvas');
+            if (!srcCanvas) return;
+            const img = new Image();
+            img.onload = function () {
+                if (window.morphSetImage) window.morphSetImage(img);
+            };
+            img.src = srcCanvas.toDataURL('image/png');
+        }
+
+        function copyMorphToFiltersCanvas() {
+            // Filters starts from the Morphological result; if no morphological
+            // operation has run yet, fall back to the raw simulation image.
+            const rawSource = window.morphRawImage || window.rawSimImage;
+            if (!rawSource) return;
+            window.filtersRawImage = rawSource;
+
+            // Prefer the morph canvas pixels; fall back to the simulation canvas
+            const srcCanvas = (window.morphRawImage
+                ? document.getElementById('morph-canvas')
+                : document.getElementById('image-canvas'));
+            if (!srcCanvas) return;
+
+            const img = new Image();
+            img.onload = function () {
+                if (window.filtersSetImage) window.filtersSetImage(img);
+            };
+            img.src = srcCanvas.toDataURL('image/png');
+        }
+
+        function openTab(evt, tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.tab-link').forEach(el => el.classList.remove('active'));
+            const tabElement = document.getElementById(tabName);
+            if (tabElement) tabElement.style.display = 'flex';
+            evt.currentTarget.classList.add('active');
+            if (tabName === 'Morphological') copySimulationToMorphCanvas();
+            if (tabName === 'FindTriangles') copyMorphToFiltersCanvas();
+        }
+
+        async function generateMorphologicalTransformation(operation, kernel, iterations, pixel_size = 1) {
+            // Always operate on the unscaled raw image so pixel_size is applied cleanly
+            const imageData = window.morphRawImage;
+            if (!imageData) { alert('No simulation image available. Generate one first.'); return; }
+
+            setStatus('morph-status', 'busy', 'In progress', 'Filtering with ' + operation + '\u2026');
+            try {
+                const response = await fetch('/generate_morphological', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image_data: imageData, operation, kernel, iterations, pixel_size })
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const data = await response.json();
+
+                // Store the raw (unscaled) result for chaining future operations
+                window.morphRawImage = data.raw_image_data;
+
+                // Display the scaled result on the morph canvas
+                const img = new Image();
+                img.onload = function () {
+                    if (window.morphSetImage) window.morphSetImage(img);
+                };
+                img.src = data.image_data;
+                setStatus('morph-status', 'done', 'Last filter', operation + ' · ' + kernel);
+            } catch (err) {
+                console.error('Morphological error:', err);
+                setStatus('morph-status', 'error', 'Error', err.message);
+                alert('Error applying morphological operation: ' + err);
+            }
+        }
+
+        function handleMorphSubmit(event) {
+            event.preventDefault();
+            const operation  = document.getElementById('morph-operation-select').value;
+            const kernel     = document.getElementById('morph-kernel-select').value;
+            const iterations = parseInt(document.getElementById('morph-iterations-input').value, 10);
+            generateMorphologicalTransformation(operation, kernel, iterations, window.globalPixelSize);
+        }
+
+        // ---------- Filters tab ----------
+
+        // Apply button — placeholder, implement the filter pipeline here
+        function handleFiltersSubmit(event) {
+            event.preventDefault();
+            applyFilter();
+        }
+
+        async function applyFilter() {
+            const rawSource = window.filtersRawImage || window.morphRawImage || window.rawSimImage;
+            if (!rawSource) {
+                alert('No image available. Generate a simulation first.');
+                return;
+            }
+            setStatus('tri-status', 'busy', 'In progress', 'Finding triangles…');
+            try {
+                const response = await fetch('/find_triangles', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        image_data: rawSource,
+                        pixel_size: window.globalPixelSize || 1
+                    })
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const data = await response.json();
+
+                window.filtersRawImage = data.raw_image_data;
+
+                const img = new Image();
+                img.onload = function () {
+                    if (window.filtersSetImage) window.filtersSetImage(img);
+                };
+                img.src = data.image_data;
+
+                const tCount = data.triangle_count ?? '?';
+                console.log('✓ Triangles found:', tCount);
+                setStatus('tri-status', 'done', 'Done', tCount + ' triangle' + (tCount === 1 ? '' : 's') + ' found');
+                // Disable morphological Apply until Reset is clicked
+                const morphApplyBtn = document.getElementById('morph-apply-btn');
+                if (morphApplyBtn) morphApplyBtn.disabled = true;
+            } catch (err) {
+                console.error('Find triangles error:', err);
+                setStatus('tri-status', 'error', 'Error', err.message);
+                alert('Error finding triangles: ' + err);
+            }
+        }
+
+        async function showHistogram() {
+            const modal   = document.getElementById('histogram-modal');
+            const spinner = document.getElementById('hist-spinner');
+            const grid    = document.getElementById('hist-grid');
+
+            // reset and open
+            grid.innerHTML = '';
+            spinner.style.display = 'flex';
+            modal.style.display   = 'flex';
+
+            try {
+                const getFractalDim = document.getElementById('hist-get-dim-chk').checked;
+                const resp = await fetch('/get_histograms?get-fractal-dim=' + getFractalDim);
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+
+                spinner.style.display = 'none';
+
+                const labels = {
+                    hist_ca:        'CA History',
+                    hist_morph:     'Morphological Matrix',
+                    hist_triangles: 'Triangle Areas',
+                    fractal_dim_ca:    'Fractal Dim — CA History',
+                    fractal_dim_morph: 'Fractal Dim — Morph Matrix',
+                };
+                const filenames = {
+                    hist_ca:        'histogram_ca.png',
+                    hist_morph:     'histogram_morph.png',
+                    hist_triangles: 'histogram_triangles.png',
+                    fractal_dim_ca:    'fractal_dim_ca.png',
+                    fractal_dim_morph: 'fractal_dim_morph.png',
+                };
+
+                // Map fractal dim image keys: fractal_dim_ca → fractal_dim_ca_img b64
+                ['fractal_dim_ca', 'fractal_dim_morph'].forEach(dimKey => {
+                    data[dimKey] = data[dimKey + '_img'] || null;
+                });
+
+
+                let hasAny = false;
+                const allKeys = ['hist_ca', 'hist_morph', 'hist_triangles'];
+                if (getFractalDim) allKeys.push('fractal_dim_ca', 'fractal_dim_morph');
+                allKeys.forEach(key => {
+                    const b64 = data[key];
+                    const card = document.createElement('div');
+                    card.className = 'hist-card';
+                    if (b64) {
+                        hasAny = true;
+                        const isDimCard = key.startsWith('fractal_dim_');
+                        const dimVal    = isDimCard ? data[key] : null;
+                        card.innerHTML = `
+                            <p class="hist-label">${labels[key]}</p>
+                            ${isDimCard && typeof dimVal === 'number' ? `<p class="hist-dim-badge">D ≈ ${dimVal.toFixed(4)}</p>` : ''}
+                            <img src="${b64}" alt="${labels[key]}" class="hist-img" />
+                            <button class="btn-download" onclick="downloadHistogram('${key}')">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                Download
+                            </button>`;
+                    } else {
+                        card.innerHTML = `
+                            <p class="hist-label">${labels[key]}</p>
+                            <p class="hist-empty">Not available — run the required step first.</p>`;
+                    }
+                    grid.appendChild(card);
+                });
+
+                // stash b64 data on the modal for the download handler
+                modal._histData = data;
+                modal._histFilenames = filenames;
+
+            } catch (err) {
+                spinner.style.display = 'none';
+                grid.innerHTML = '<p style="color:var(--color-error,#e53e3e);padding:1rem;">Error: ' + err.message + '</p>';
+            }
+        }
+
+        function closeHistogramModal() {
+            document.getElementById('histogram-modal').style.display = 'none';
+        }
+
+        function downloadHistogram(key) {
+            const modal = document.getElementById('histogram-modal');
+            const b64   = modal._histData?.[key];
+            const name  = modal._histFilenames?.[key] ?? key + '.png';
+            if (!b64) return;
+            const a = document.createElement('a');
+            a.href     = b64;
+            a.download = name;
+            a.click();
+        }
+
+        function saveMorphImage() {
+            const canvas = document.getElementById('morph-canvas');
+            if (!canvas) return;
+            const url = canvas.toDataURL('image/png');
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'morphological_' + Date.now() + '.png';
+            a.click();
+        }
+
+        function saveFiltersImage() {
+            const canvas = document.getElementById('filters-canvas');
+            if (!canvas) return;
+            const url = canvas.toDataURL('image/png');
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'find_triangles_' + Date.now() + '.png';
+            a.click();
+        }
+    </script>
+
+    <script>
+    // Debug flags injected by Jinja2 from server env vars
+    window.ECA_DEBUG = {
+      lines:     {{ debug_lines | tojson }},
+      triangles: {{ debug_triangles | tojson }},
+      draw:      {{ debug_draw | tojson }}
+    };
+    </script>
+    <script src="/static/script.js?v=10"></script>
+
+<!-- ── Histogram modal ──────────────────────────────────────────────────── -->
+<div id="histogram-modal" style="display:none;" class="hist-modal-overlay" onclick="if(event.target===this)closeHistogramModal()">
+    <div class="hist-modal-box">
+        <div class="hist-modal-header">
+            <span class="hist-modal-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
+                Histograms
+            </span>
+            <label class="hist-dim-toggle" title="Also compute fractal dimension of the row-counts signal">
+                <input type="checkbox" id="hist-get-dim-chk" />
+                Fractal Dimension
+            </label>
+            <button class="hist-close-btn" onclick="closeHistogramModal()" title="Close">&#x2715;</button>
+        </div>
+
+        <div id="hist-spinner" style="display:flex;justify-content:center;align-items:center;padding:3rem;">
+            <svg class="hist-spin" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+        </div>
+
+        <div id="hist-grid" class="hist-grid"></div>
+    </div>
+</div>
+
+<style>
+.hist-modal-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center;
+    padding: 1rem;
+}
+.hist-modal-box {
+    background: var(--color-surface, #1e2130);
+    border: 1px solid var(--color-border, #2d3452);
+    border-radius: 10px;
+    width: min(92vw, 960px);
+    max-height: 90vh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+.hist-modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .85rem 1.25rem;
+    border-bottom: 1px solid var(--color-border, #2d3452);
+    flex-shrink: 0;
+}
+.hist-modal-title { font-weight: 600; font-size: .95rem; color: var(--color-text, #e2e8f0); }
+.hist-close-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--color-muted, #64748b); font-size: 1.1rem; line-height: 1;
+    padding: 2px 6px; border-radius: 4px;
+    transition: background .15s;
+}
+.hist-close-btn:hover { background: var(--color-border, #2d3452); color: var(--color-text, #e2e8f0); }
+.hist-dim-toggle {
+    display: flex; align-items: center; gap: 6px;
+    font-size: .8rem; font-weight: 500; color: var(--color-muted, #64748b);
+    cursor: pointer; user-select: none;
+    padding: 3px 8px; border-radius: 6px;
+    border: 1px solid var(--color-border, #2d3452);
+    transition: background .15s;
+}
+.hist-dim-toggle:hover { background: var(--color-border, #2d3452); }
+.hist-dim-toggle input { accent-color: var(--color-primary, #3b5bdb); cursor: pointer; }
+.hist-dim-badge {
+    display: inline-block; margin: 4px 0 6px;
+    font-size: .78rem; font-weight: 600;
+    color: var(--color-primary, #3b5bdb);
+    background: rgba(59,91,219,.12);
+    border-radius: 4px; padding: 2px 7px;
+}
+.hist-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+    padding: 1.25rem;
+    overflow-y: auto;
+}
+.hist-card {
+    background: var(--color-bg, #151825);
+    border: 1px solid var(--color-border, #2d3452);
+    border-radius: 8px;
+    padding: 1rem;
+    display: flex; flex-direction: column; align-items: center; gap: .65rem;
+}
+.hist-label { font-size: .8rem; font-weight: 600; color: var(--color-muted, #64748b); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
+.hist-img { width: 100%; border-radius: 4px; border: 1px solid var(--color-border, #2d3452); }
+.hist-empty { font-size: .82rem; color: var(--color-muted, #64748b); text-align: center; padding: 2rem 0; margin: 0; }
+.btn-download {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: .4rem .9rem; border-radius: 5px; font-size: .8rem; font-weight: 600;
+    cursor: pointer; border: none;
+    background: var(--color-primary, #3b5bdb); color: #fff;
+    transition: opacity .15s;
+}
+.btn-download:hover { opacity: .85; }
+@keyframes hist-spin-kf { to { transform: rotate(360deg); } }
+.hist-spin { animation: hist-spin-kf .9s linear infinite; color: var(--color-primary, #3b5bdb); }
+</style>
+
+</body>
+</html>
