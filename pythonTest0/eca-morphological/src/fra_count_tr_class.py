@@ -165,6 +165,13 @@ class FractalCountTriangle:
 
         img_result.save("result_" + self.image_path)
 
+    def check_last_pixel(self, line, y):
+        x = line[0]+1
+        if y < self.binary_image.shape[0] - 1:
+            next_pixel = self.binary_image[y + 1, x]
+            if next_pixel == self.line_value_search:
+                return (x, x)
+
     def count_triangles_for(self):
         self.logger.setLevel(log_level(self._FUNCTION_LOG_LEVELS.get('count_triangles_for', logging.INFO)))
         # Implement the logic to count lines based on the histogram of lines
@@ -178,7 +185,7 @@ class FractalCountTriangle:
             self.logger.debug(f"Processing line {x} ")
             triangle_lines = []
             list_lines = lines[x]
-            
+            debug = False
             for line in list_lines:
                 is_triangle = True
                 #
@@ -192,20 +199,35 @@ class FractalCountTriangle:
                     base = (cols - start_point_line_y) + end_point_line_y
                 #base = base + 1
                 self.logger.debug(f"Line found at row {x}, from column {start_point_line_y} to {end_point_line_y} with base {base}")
-                
-                is_pair = True if base % 2 == 0 else False
+
+                base = base + 1
+
+                #is_pair = True if base % 2 == 0 else False
                 # Calculate the height and area of the triangle based on whether the base is even or odd
-                if is_pair:
-                    # 
-                    height = base // 2
-                    area = height * (height + 1) + 1
-                else:
-                    height = (base + 1) // 2
-                    area = height * height + 2
+                height = (base) // 2
+                area = height * (base - height + 1) 
+
+                if base == 3 and x < rows - 1:
+                    self.logger.debug(f"Found a triangle with base 3 at row {x}, from column {start_point_line_y} to {end_point_line_y}")
+                    next_line = self.check_last_pixel(line, x)
+                    print(f"aaaaaaa next_line {next_line}{x} {line} {start_point_line_y} {end_point_line_y}")
+                    if next_line is not None:
+                        triangle_lines.append(next_line)
+                        #self.logger.debug(f"Found a single pixel at row {x+1}, column {next_line[0]} that matches the line value.")
+                        is_triangle = True
+                        debug= True
+                        print 
+                    else:
+                        is_triangle = False
+                    print(f"aaaaaaa next_line {next_line}{x} {line} {start_point_line_y} {end_point_line_y} || {debug}")
+                
+                #if not is_pair:
+                #    area = area + 1
                 xx = 1
                 # For to check if the next lines in the subsequent rows form a triangle with the current line
                 self.logger.debug("+++++++++++++++++++++++++++")
                 # Check the next rows to see if they form a triangle with the current line
+                print(f"Debug {debug}")
                 for h in range(x , x+ height - 1):
                     self.logger.debug(f" h {h}")
                     # Check follow up lines in the next rows to see if they form a triangle with the current line
@@ -245,7 +267,6 @@ class FractalCountTriangle:
                 #         self.logger.debug(f"Found a single pixel at row {x+1}, column {next_start_point} that matches the line value.")
                 #         triangle_lines.append((next_start_point, next_start_point))
                 #         is_triangle = True
-
                 if is_triangle == False:
                     self.logger.debug(f"No triangle found for line at row {x}, from column {start_point_line_y} to {end_point_line_y}")
                     triangle_lines = []
@@ -285,6 +306,7 @@ class FractalCountTriangle:
             lines = triangle["lines"]
             
             for line in lines:
+                print(f"Drawing line {line} at row {x} with color {color}")
                 start_col, end_col = line
 
                 # if start_col < 0:

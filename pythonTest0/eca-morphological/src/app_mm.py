@@ -13,15 +13,21 @@ kernel_custom = np.array([[0, 1, 0], [1, 1, 1]], np.uint8)
 eca = ca_mm_class.EcaMm(rule_number=18)
 
 #eca.define_evolution_config(size=2048, evolutions=1024, print_method="png_file", init_method="single_cell", )
-eca.define_evolution_config(size=1000, evolutions=600, print_method="png_file", init_method="random", )
+#eca.define_evolution_config(size=1000, evolutions=600, print_method="png_file", init_method="random", )
 #eca.define_evolution_config(size=1000, evolutions=600, print_method="png_file", init_method="seed", seed="11111" )
 
-with open("./init_state_rule18_300cells_62ce158411bd.bin", "rb") as _f:
+with open("./init_state_rule18_30cells_fc8af34afc8d.bin", "rb") as _f:
     _bin = _f.read()
-eca.set_init_state(_bin, expected_size=300)
+eca.set_init_state(_bin, expected_size=30)
+# set_init_state only loads the cells; take size/evolutions from the file's config trailer
+# (older seed files have none) so evolution() runs and the PNG files are written.
+_meta = ca_mm_class.EcaMm.split_bytes(_bin)[1] or {}
+eca.size = len(eca.init_state)
+eca.evolutions = _meta.get("evolutions") or 600
+eca.print_method = "png_file"
 
 eca.set_kernel(kernel_custom)
-eca.set_iterations(2)
+eca.set_iterations(1)
 eca.set_pixel_size(1)
 eca.rdensity = .02
 
