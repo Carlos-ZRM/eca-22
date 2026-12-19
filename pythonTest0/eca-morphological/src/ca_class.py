@@ -9,6 +9,8 @@ import numpy as np
 from PIL import Image
 import logging
 
+from config import log_level
+
 logging.basicConfig(level=logging.INFO, format='%(name)s - %(levelname)s - %(message)s')
 
 
@@ -289,7 +291,7 @@ class Eca:
 
     def __init__(self, rule_number=22):
         self.logger = logging.getLogger(self.__class__.__name__)
-        self.logger.setLevel(self._FUNCTION_LOG_LEVELS.get('__init__', logging.INFO))
+        self.logger.setLevel(log_level(self._FUNCTION_LOG_LEVELS.get('__init__', logging.INFO)))
         self.rule_number = rule_number
         self.size = None
         self.evolutions = None
@@ -407,7 +409,8 @@ class Eca:
         # Create the initial state array
         init_state = np.zeros(self.size, dtype=np.uint8)
         # create seed array
-        seed_array = np.fromstring(seed, dtype=np.uint8) - ord("0")
+        #seed_array = np.fromstring(seed, dtype=np.uint8) - ord("0")
+        seed_array = np.frombuffer(seed.encode(), dtype=np.uint8) - ord("0")
         # insert seed array into initial state
         init_state[pos : pos + len(seed)] = seed_array
         return init_state

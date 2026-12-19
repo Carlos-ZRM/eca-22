@@ -251,6 +251,7 @@
                 <button type="button" id="filters-reset-btn" onclick="resetMorphCanvas()" class="btn-secondary"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Reset</button>
                 <button type="button" onclick="saveFiltersImage()" class="btn-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Save Image</button>
                 <button type="button" onclick="showHistogram()" class="btn-info-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg> Histogram</button>
+                <button type="button" id="filters-filter-btn" onclick="openTriangleFilter()" class="btn-info-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> Filter Triangles</button>
             </form>
         <div id="tri-status" class="activity-status">
             <span class="activity-status__label"></span>
@@ -401,7 +402,7 @@
                     if (window.morphSetImage) window.morphSetImage(img);
                 };
                 img.src = data.image_data;
-                setStatus('morph-status', 'done', 'Last filter', operation + ' · ' + kernel);
+                setStatus('morph-status', 'done', 'Last filter', operation === 'none' ? 'none (inverted)' : operation + ' · ' + kernel);
             } catch (err) {
                 console.error('Morphological error:', err);
                 setStatus('morph-status', 'error', 'Error', err.message);
@@ -416,6 +417,17 @@
             const iterations = parseInt(document.getElementById('morph-iterations-input').value, 10);
             generateMorphologicalTransformation(operation, kernel, iterations, window.globalPixelSize);
         }
+
+        // "none" only binarizes and inverts 0 <-> 1, so kernel/iterations don't apply
+        function syncMorphOperationInputs() {
+            const isNone = document.getElementById('morph-operation-select').value === 'none';
+            document.getElementById('morph-kernel-select').disabled = isNone;
+            document.getElementById('morph-iterations-input').disabled = isNone;
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            const sel = document.getElementById('morph-operation-select');
+            if (sel) { sel.addEventListener('change', syncMorphOperationInputs); syncMorphOperationInputs(); }
+        });
 
         // ---------- Filters tab ----------
 
@@ -560,6 +572,128 @@
             a.click();
         }
 
+        // ---------- Filter triangles by area (multi-select) ----------
+        window.triFilterSelectedAreas = new Set();
+
+        async function openTriangleFilter() {
+            const modal = document.getElementById('tri-filter-modal');
+            const body  = document.getElementById('tri-filter-body');
+            const info  = document.getElementById('tri-filter-info');
+            window.triFilterSelectedAreas = new Set();
+            document.getElementById('tri-filter-all-chk').checked = false;
+            updateTriFilterSelection();
+            info.textContent = 'Computing histogram…';
+            body.innerHTML = '';
+            modal.style.display = 'flex';
+            try {
+                const resp = await fetch('/triangle_area_histogram');
+                if (!resp.ok) {
+                    let msg = 'HTTP ' + resp.status;
+                    try { msg = (await resp.json()).detail || msg; } catch (_) {}
+                    throw new Error(msg);
+                }
+                const data = await resp.json();
+                if (!data.histogram.length) {
+                    info.textContent = 'No triangles found. Run Apply (Find Triangles) on an image with triangles first.';
+                    return;
+                }
+                info.textContent = data.total + ' triangles, ' + data.histogram.length +
+                    ' distinct areas. Select one or more areas and click Draw.';
+                data.histogram.forEach(row => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'tri-filter-row';
+                    tr.dataset.area = row.area;
+                    tr.dataset.occ = row.occurrences;
+                    const chkTd = document.createElement('td');
+                    const chk = document.createElement('input');
+                    chk.type = 'checkbox';
+                    chk.value = row.area;
+                    chkTd.appendChild(chk);
+                    const areaTd = document.createElement('td');
+                    areaTd.textContent = row.area;
+                    const occTd = document.createElement('td');
+                    occTd.textContent = row.occurrences;
+                    tr.append(chkTd, areaTd, occTd);
+                    // Clicking the row (or the checkbox) toggles the area
+                    tr.addEventListener('click', (e) => {
+                        if (e.target !== chk) chk.checked = !chk.checked;
+                        setTriAreaSelected(row.area, chk.checked, tr);
+                    });
+                    body.appendChild(tr);
+                });
+            } catch (err) {
+                console.error('Triangle histogram error:', err);
+                info.textContent = 'Error: ' + err.message;
+            }
+        }
+
+        function setTriAreaSelected(area, selected, tr) {
+            if (selected) window.triFilterSelectedAreas.add(area);
+            else window.triFilterSelectedAreas.delete(area);
+            tr.classList.toggle('selected', selected);
+            updateTriFilterSelection();
+        }
+
+        function toggleAllTriAreas(checked) {
+            document.querySelectorAll('#tri-filter-body tr').forEach(tr => {
+                tr.querySelector('input[type=checkbox]').checked = checked;
+                setTriAreaSelected(Number(tr.dataset.area), checked, tr);
+            });
+        }
+
+        function updateTriFilterSelection() {
+            const sel = window.triFilterSelectedAreas;
+            let n = 0;
+            document.querySelectorAll('#tri-filter-body tr').forEach(tr => {
+                if (sel.has(Number(tr.dataset.area))) n += Number(tr.dataset.occ);
+            });
+            const rows = document.querySelectorAll('#tri-filter-body tr').length;
+            const allChk = document.getElementById('tri-filter-all-chk');
+            allChk.checked = rows > 0 && sel.size === rows;
+            allChk.indeterminate = sel.size > 0 && sel.size < rows;
+            document.getElementById('tri-filter-sel-info').textContent =
+                sel.size ? sel.size + ' area' + (sel.size === 1 ? '' : 's') + ' · ' + n + ' triangle' + (n === 1 ? '' : 's') : '';
+            document.getElementById('tri-filter-draw-btn').disabled = sel.size === 0;
+        }
+
+        function closeTriangleFilter() {
+            document.getElementById('tri-filter-modal').style.display = 'none';
+        }
+
+        // showAll → draw every triangle again; otherwise only the selected areas
+        async function drawFilteredTriangles(showAll = false) {
+            const areas = showAll ? null : Array.from(window.triFilterSelectedAreas).sort((a, b) => a - b);
+            if (!showAll && !areas.length) return;
+            closeTriangleFilter();
+            const label = showAll ? 'all areas' : 'area' + (areas.length === 1 ? ' ' : 's ') + areas.join(', ');
+            setStatus('tri-status', 'busy', 'In progress', 'Drawing triangles (' + label + ')…');
+            try {
+                const response = await fetch('/filter_triangles', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ areas: areas, pixel_size: window.globalPixelSize || 1 })
+                });
+                if (!response.ok) {
+                    let msg = 'HTTP ' + response.status;
+                    try { msg = (await response.json()).detail || msg; } catch (_) {}
+                    throw new Error(msg);
+                }
+                const data = await response.json();
+                const img = new Image();
+                img.onload = function () {
+                    if (window.filtersSetImage) window.filtersSetImage(img);
+                };
+                img.src = data.image_data;
+                const n = data.triangle_count;
+                setStatus('tri-status', 'done', 'Filtered',
+                    n + ' triangle' + (n === 1 ? '' : 's') + ' (' + label + ')');
+            } catch (err) {
+                console.error('Filter triangles error:', err);
+                setStatus('tri-status', 'error', 'Error', err.message);
+                alert('Error filtering triangles: ' + err.message);
+            }
+        }
+
         function saveMorphImage() {
             const canvas = document.getElementById('morph-canvas');
             if (!canvas) return;
@@ -689,7 +823,44 @@
 .btn-download:hover { opacity: .85; }
 @keyframes hist-spin-kf { to { transform: rotate(360deg); } }
 .hist-spin { animation: hist-spin-kf .9s linear infinite; color: var(--color-primary, #3b5bdb); }
+.tri-filter-box { width: min(92vw, 420px); }
+.tri-filter-info { font-size: .82rem; color: var(--color-muted, #64748b); margin: 0; padding: .75rem 1.25rem 0; }
+.tri-filter-table-wrap { overflow-y: auto; padding: .75rem 1.25rem; max-height: 55vh; }
+.tri-filter-table { width: 100%; border-collapse: collapse; font-size: .85rem; color: var(--color-text, #e2e8f0); }
+.tri-filter-table th { text-align: left; font-weight: 600; color: var(--color-muted, #64748b); position: sticky; top: 0;
+    background: var(--color-surface, #1e2130); padding: .4rem .5rem; border-bottom: 1px solid var(--color-border, #2d3452); }
+.tri-filter-table td { padding: .35rem .5rem; border-bottom: 1px solid var(--color-border, #2d3452); }
+.tri-filter-row { cursor: pointer; }
+.tri-filter-row:hover { background: rgba(59,91,219,.10); }
+.tri-filter-row.selected { background: rgba(59,91,219,.25); }
+.tri-filter-table th input, .tri-filter-row input { accent-color: var(--color-primary, #3b5bdb); cursor: pointer; }
+.tri-filter-footer { display: flex; justify-content: flex-end; gap: .5rem; padding: .85rem 1.25rem;
+    border-top: 1px solid var(--color-border, #2d3452); }
+.tri-filter-sel-info { margin-right: auto; align-self: center; font-size: .8rem; color: var(--color-muted, #64748b); }
+.tri-filter-footer button:disabled { opacity: .45; cursor: not-allowed; }
 </style>
+
+<!-- ── Filter triangles modal ───────────────────────────────────────────── -->
+<div id="tri-filter-modal" style="display:none;" class="hist-modal-overlay" onclick="if(event.target===this)closeTriangleFilter()">
+    <div class="hist-modal-box tri-filter-box">
+        <div class="hist-modal-header">
+            <span class="hist-modal-title">Filter Triangles by Area</span>
+            <button class="hist-close-btn" onclick="closeTriangleFilter()" title="Close">&#x2715;</button>
+        </div>
+        <p id="tri-filter-info" class="tri-filter-info"></p>
+        <div class="tri-filter-table-wrap">
+            <table class="tri-filter-table">
+                <thead><tr><th><input type="checkbox" id="tri-filter-all-chk" title="Select all / none" onchange="toggleAllTriAreas(this.checked)"></th><th>Area</th><th>Occurrences</th></tr></thead>
+                <tbody id="tri-filter-body"></tbody>
+            </table>
+        </div>
+        <div class="tri-filter-footer">
+            <span id="tri-filter-sel-info" class="tri-filter-sel-info"></span>
+            <button type="button" class="btn-secondary" onclick="drawFilteredTriangles(true)">Show All</button>
+            <button type="button" id="tri-filter-draw-btn" class="btn-download" onclick="drawFilteredTriangles()" disabled>Draw</button>
+        </div>
+    </div>
+</div>
 
 </body>
 </html>

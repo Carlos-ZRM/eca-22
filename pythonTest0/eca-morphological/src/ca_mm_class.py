@@ -69,6 +69,15 @@ def apply_morphology(img, morph_op, kernel, iterations=1, fix_boundary=None):
     return cv.morphologyEx(img, morph_op, kernel, iterations=iterations)
 
 
+def invert_binarize(img, threshold=127):
+    """The "none" operation: no morphology, only binarize the grayscale image
+    (pixels > threshold are white) and swap 0 and 1 (black <-> white).
+    Returns a uint8 image with values 0/255, like the other operations.
+    """
+    binary = np.where(img > threshold, 255, 0).astype(np.uint8)
+    return 255 - binary
+
+
 class EcaMm(Eca):
     """ECA_MM extends ECA to provide morphological operations
     dilation, erosion, gradient, black hat)

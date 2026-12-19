@@ -1,3 +1,18 @@
+import logging
+import os
+
+
+def log_level(default=logging.INFO):
+    """Return the level named by the LOG_LEVEL env var (e.g. DEBUG), else default.
+
+    Lets scripts such as test.sh turn on debug logging without editing code:
+        export LOG_LEVEL=DEBUG
+    """
+    name = os.environ.get("LOG_LEVEL", "").strip().upper()
+    level = logging.getLevelName(name) if name else None
+    return level if isinstance(level, int) else default
+
+
 class AppSettings:
     """
     A class to hold static configuration variables for the application.
@@ -47,5 +62,6 @@ class MorphologySettings:
         "erosion",
         "gradation",
         "blackhat",
+        "none",  # no morphology: binarize and invert 0 <-> 1
     ]
 

@@ -56,7 +56,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 # --- Pydantic Models for Input Validation ---
 class MorphologicalParams(BaseModel):
     image_data: str       # base64 data URL from canvas
-    operation: str        # dilation | erosion | gradation | blackhat
+    operation: str        # dilation | erosion | gradation | blackhat | none
     kernel: str           # small | large
     iterations: int = 1
     pixel_size: int = 1
@@ -65,6 +65,12 @@ class MorphologicalParams(BaseModel):
 
 class FindTrianglesParams(BaseModel):
     image_data: str       # base64 data URL from canvas
+    pixel_size: int = 1
+
+
+class FilterTrianglesParams(BaseModel):
+    areas: list[int] | None = None   # areas to draw; None → use `area` / draw all
+    area: int | None = None          # single area (kept for compatibility)
     pixel_size: int = 1
 
 class SimulationParams(BaseModel):
@@ -88,6 +94,7 @@ _debug_draw      = os.environ.get('DEBUG_DRAW',      '0') == '1'
 _last_eca: ca_class.Eca | None = None
 _last_fra: fra_count_tr_class.FractalCountTriangle | None = None
 _last_morph_matrix: np.ndarray | None = None
+_last_fra_input_bytes: bytes | None = None  # PNG analysed by the last /find_triangles
 
 # --- API Endpoints ---
 
@@ -289,8 +296,9 @@ async def find_triangles(params: FindTrianglesParams):
         fra.count_triangles_for()
         fra.draw_triangles()
 
-        global _last_fra, _last_morph_matrix
+        global _last_fra, _last_morph_matrix, _last_fra_input_bytes
         _last_fra = fra
+        _last_fra_input_bytes = img_bytes
         # Store the input image as the morph matrix so the histogram
         # always reflects the image that was actually analysed.
         # Normalize to 0/1: fra.binary_image is raw grayscale (0=black/line, 255=white/bg).
@@ -326,6 +334,77 @@ async def find_triangles(params: FindTrianglesParams):
         "triangle_count": len(fra.histogram_triangles),
     }
 
+@app.get("/triangle_area_histogram")
+async def triangle_area_histogram():
+    """
+    Histogram of the triangles found by the last /find_triangles call:
+    [{area, occurrences}, ...] sorted by area.
+    """
+    if _last_fra is None:
+        raise HTTPException(status_code=400, detail="Run Find Triangles first.")
+    counts = _last_fra.get_area_counts()
+    return {
+        "total": len(_last_fra.histogram_triangles),
+        "histogram": [{"area": a, "occurrences": n} for a, n in counts.items()],
+    }
+
+
+@app.post("/filter_triangles")
+async def filter_triangles(params: FilterTrianglesParams):
+    """
+    Redraw the triangles of the last /find_triangles call, keeping only those
+    whose area is in params.areas (or equals params.area); all when neither is given.
+    """
+    import os as _os
+
+    if _last_fra is None or _last_fra_input_bytes is None:
+        raise HTTPException(status_code=400, detail="Run Find Triangles first.")
+
+    tmp_input  = "_web_fra_filter_input.png"
+    tmp_result = "result_triangle_" + tmp_input
+    with open(tmp_input, "wb") as f:
+        f.write(_last_fra_input_bytes)
+
+    try:
+        # draw_triangles() reads the base image from image_path
+        _last_fra.image_path = tmp_input
+        if params.areas is not None:
+            selected = sorted({int(a) for a in params.areas})
+        elif params.area is not None:
+            selected = [int(params.area)]
+        else:
+            selected = None
+        # draw_triangles compares areas as strings
+        _last_fra.draw_triangles(
+            filter_triangle_area=None if selected is None else [str(a) for a in selected]
+        )
+        result_img = Image.open(tmp_result).convert("RGBA")
+        result_img.load()
+    finally:
+        if _os.path.exists(tmp_input):  _os.remove(tmp_input)
+        if _os.path.exists(tmp_result): _os.remove(tmp_result)
+
+    pixel_size = max(1, min(15, params.pixel_size))
+    if pixel_size > 1:
+        result_img = result_img.resize(
+            (result_img.width * pixel_size, result_img.height * pixel_size),
+            Image.NEAREST
+        )
+
+    buf = io.BytesIO()
+    result_img.save(buf, format="PNG")
+    if selected is None:
+        shown = len(_last_fra.histogram_triangles)
+    else:
+        counts = _last_fra.get_area_counts()
+        shown = sum(counts.get(a, 0) for a in selected)
+    return {
+        "image_data": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+        "areas": selected,
+        "triangle_count": shown,
+    }
+
+
 @app.post("/generate_morphological")
 async def generate_morphological(params: MorphologicalParams):
     """
@@ -353,7 +432,10 @@ async def generate_morphological(params: MorphologicalParams):
         "blackhat": cv2.MORPH_BLACKHAT,
     }
     morph_op = morph_ops.get(params.operation)
-    if morph_op is None:
+    if params.operation == "none":
+        # No morphology: binarize and invert 0 <-> 1 (kernel/iterations unused)
+        result = ca_mm_class.invert_binarize(img)
+    elif morph_op is None:
         result = img
     else:
         result = ca_mm_class.apply_morphology(img, morph_op, kernel, iterations)
