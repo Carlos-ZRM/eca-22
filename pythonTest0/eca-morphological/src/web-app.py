@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 import base64
 import ca_class
+import ca_mm_class
 import fra_count_tr_class
 
 import cv2
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel
 import os
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 
 # Import the settings class from your new config file
@@ -89,23 +90,6 @@ _last_fra: fra_count_tr_class.FractalCountTriangle | None = None
 _last_morph_matrix: np.ndarray | None = None
 
 # --- API Endpoints ---
-
-
-@app.get("/debug", response_class=HTMLResponse)
-async def debug_page(request: Request):
-    """Debug page to check if backend data is being passed correctly."""
-    return templates.TemplateResponse(
-        request,
-        "debug.html",
-        context={
-            "rules": AppSettings.CELLULAR_AUTOMATA_RULES,
-            "init_methods": AppSettings.CELLULAR_AUTOMATA_INIT_METHODS,
-            "print_methods": AppSettings.CELLULAR_AUTOMATA_PRINT_METHODS,
-            "debug_lines": _debug_lines,
-            "debug_triangles": _debug_triangles,
-            "debug_draw": _debug_draw,
-        },
-    )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -224,7 +208,6 @@ async def generate_image_from_file(
     file as a multipart upload.  Validates the file with ca_class.set_init_state,
     then runs evolution and returns the same image payload as /generate_image.
     """
-    from fastapi.responses import JSONResponse as _JSONResponse
 
     # Read and validate binary content
     binary_content = await init_file.read()
@@ -361,16 +344,19 @@ async def generate_morphological(params: MorphologicalParams):
     iterations = max(1, params.iterations)
     pixel_size = max(1, min(15, params.pixel_size))
 
-    if params.operation == "dilation":
-        result = cv2.dilate(img, kernel, iterations=iterations)
-    elif params.operation == "erosion":
-        result = cv2.morphologyEx(img, cv2.MORPH_OPEN, kernel, iterations=iterations)
-    elif params.operation == "gradation":
-        result = cv2.morphologyEx(img, cv2.MORPH_GRADIENT, kernel, iterations=iterations)
-    elif params.operation == "blackhat":
-        result = cv2.morphologyEx(img, cv2.MORPH_BLACKHAT, kernel, iterations=iterations)
-    else:
+    # Same operations as EcaMm, through ca_mm_class.apply_morphology so the
+    # periodic (wrap) boundary fix (FIX_BOUNDRY_CON) applies in the web app too.
+    morph_ops = {
+        "dilation": cv2.MORPH_DILATE,
+        "erosion": cv2.MORPH_OPEN,
+        "gradation": cv2.MORPH_GRADIENT,
+        "blackhat": cv2.MORPH_BLACKHAT,
+    }
+    morph_op = morph_ops.get(params.operation)
+    if morph_op is None:
         result = img
+    else:
+        result = ca_mm_class.apply_morphology(img, morph_op, kernel, iterations)
 
     global _last_morph_matrix
     # Normalize OpenCV result (0/255) → 0/1 so print_histogram counts correctly

@@ -11,6 +11,64 @@ from ca_class import Eca
 FIX_BOUNDRY_CON = True
 
 
+def boundary_pad(kernel, morph_op, iterations=1):
+    """Compute the horizontal padding needed so the wrap border covers the
+    full reach of the kernel over all iterations.
+
+    Args:
+        kernel (np.ndarray): Structuring element.
+        morph_op (int): OpenCV morphology operation (cv.MORPH_*).
+        iterations (int): Number of iterations.
+
+    Returns:
+        int: Number of columns to pad on each side.
+
+    """
+    kernel_width = kernel.shape[1]
+    # Max distance from the (default, centered) anchor to the kernel edge.
+    reach = max(kernel_width // 2, kernel_width - 1 - kernel_width // 2)
+    # Compound operations (open, close, gradient, top/black hat) run
+    # an erosion and a dilation, so the reach doubles.
+    passes = 1 if morph_op in (cv.MORPH_DILATE, cv.MORPH_ERODE) else 2
+    return reach * iterations * passes
+
+
+def fix_boundary_condition(img, morph_op, kernel, iterations=1, border_type=cv.BORDER_WRAP):
+    """Apply a morphological operation with a periodic boundary condition.
+
+    The ECA evolution is periodic in space (columns), but not in time (rows).
+    The image is padded left/right with border_type (wrap by default),
+    the cv2 operation is applied and the result is cropped back to the
+    original size. Rows keep the OpenCV default border.
+
+    Args:
+        img (np.ndarray): Grayscale image of the evolution (rows = time).
+        morph_op (int): OpenCV morphology operation (cv.MORPH_*).
+        kernel (np.ndarray): Structuring element.
+        iterations (int): Number of iterations.
+        border_type (int): OpenCV border type used for the padding.
+
+    Returns:
+        np.ndarray: Result of the operation with the same shape as img.
+
+    """
+    pad = boundary_pad(kernel, morph_op, iterations)
+    padded = cv.copyMakeBorder(img, 0, 0, pad, pad, border_type)
+    result = cv.morphologyEx(padded, morph_op, kernel, iterations=iterations)
+    return result[:, pad : pad + img.shape[1]]
+
+
+def apply_morphology(img, morph_op, kernel, iterations=1, fix_boundary=None):
+    """Apply a morphological operation, with the periodic boundary fix when
+    fix_boundary is True (defaults to FIX_BOUNDRY_CON). Used by EcaMm and the web app.
+    """
+    if fix_boundary is None:
+        fix_boundary = FIX_BOUNDRY_CON
+    if fix_boundary:
+        return fix_boundary_condition(img, morph_op, kernel, iterations)
+    return cv.morphologyEx(img, morph_op, kernel, iterations=iterations)
+
+
 class EcaMm(Eca):
     """ECA_MM extends ECA to provide morphological operations
     dilation, erosion, gradient, black hat)
@@ -61,51 +119,17 @@ class EcaMm(Eca):
         self.iterations = iterations
 
     def _boundary_pad(self, morph_op):
-        """Compute the horizontal padding needed so the wrap border covers the
-        full reach of the kernel over all iterations.
-
-        Args:
-            morph_op (int): OpenCV morphology operation (cv.MORPH_*).
-
-        Returns:
-            int: Number of columns to pad on each side.
-
-        """
-        kernel_width = self.kernel.shape[1]
-        # Max distance from the (default, centered) anchor to the kernel edge.
-        reach = max(kernel_width // 2, kernel_width - 1 - kernel_width // 2)
-        # Compound operations (open, close, gradient, top/black hat) run
-        # an erosion and a dilation, so the reach doubles.
-        passes = 1 if morph_op in (cv.MORPH_DILATE, cv.MORPH_ERODE) else 2
-        return reach * self.iterations * passes
+        """Columns to pad on each side for the wrap border (see boundary_pad)."""
+        return boundary_pad(self.kernel, morph_op, self.iterations)
 
     def fix_boundary_condition(self, img, morph_op, border_type=cv.BORDER_WRAP):
-        """Apply a morphological operation with a periodic boundary condition.
-
-        The ECA evolution is periodic in space (columns), but not in time (rows).
-        The image is padded left/right with border_type (wrap by default),
-        the cv2 operation is applied and the result is cropped back to the
-        original size. Rows keep the OpenCV default border.
-
-        Args:
-            img (np.ndarray): Grayscale image of the evolution (rows = time).
-            morph_op (int): OpenCV morphology operation (cv.MORPH_*).
-            border_type (int): OpenCV border type used for the padding.
-
-        Returns:
-            np.ndarray: Result of the operation with the same shape as img.
-
-        """
-        pad = self._boundary_pad(morph_op)
-        padded = cv.copyMakeBorder(img, 0, 0, pad, pad, border_type)
-        result = cv.morphologyEx(padded, morph_op, self.kernel, iterations=self.iterations)
-        return result[:, pad : pad + img.shape[1]]
+        """Apply a morphological operation with a periodic boundary condition
+        (see the module-level fix_boundary_condition)."""
+        return fix_boundary_condition(img, morph_op, self.kernel, self.iterations, border_type)
 
     def _morphology(self, img, morph_op):
         """Apply a morphological operation, fixing the boundary if FIX_BOUNDRY_CON."""
-        if FIX_BOUNDRY_CON:
-            return self.fix_boundary_condition(img, morph_op)
-        return cv.morphologyEx(img, morph_op, self.kernel, iterations=self.iterations)
+        return apply_morphology(img, morph_op, self.kernel, self.iterations)
 
     def dilation(self):
         """Apply morphological dilation to the image."""
